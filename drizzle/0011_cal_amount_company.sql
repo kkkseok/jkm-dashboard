@@ -1,0 +1,2 @@
+ALTER TABLE "cal_amount" ADD COLUMN "company" text DEFAULT 'jkm' NOT NULL;--> statement-breakpoint
+CREATE INDEX "cal_amount_company_product_code_idx" ON "cal_amount" USING btree ("company","product_code");
