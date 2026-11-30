@@ -171,10 +171,14 @@ export async function listCalAmount(
  * 분석 페이지 룩업용.
  * append-only 구조에서 같은 productCode 가 여러 행이면 **가장 큰 id** 의 값이 winner.
  * Postgres DISTINCT ON 으로 productCode 별 최신 1건만 가져옴.
+ * **회사 안에서만** winner 를 고른다 — 다른 회사 후정산금은 섞이지 않는다.
  *
  * TODO(scale): 행 수가 수십만 이상으로 늘면 server-side join 또는 캐싱 검토.
  */
-export async function getCalAmountMap(): Promise<Map<string, number>> {
+export async function getCalAmountMap(
+  company: Company,
+): Promise<Map<string, number>> {
+  const co = companySchema.parse(company)
   const rows = await db.execute<{
     product_code: string
     extra_settlement: number
@@ -182,6 +186,7 @@ export async function getCalAmountMap(): Promise<Map<string, number>> {
     SELECT DISTINCT ON (product_code)
       product_code, extra_settlement
     FROM cal_amount
+    WHERE company = ${co}
     ORDER BY product_code, id DESC
   `)
 

@@ -9,8 +9,12 @@
  *
  * 분석 결과는 EnrichedRow[] (수천 행) 라 직렬화 비용이 크다. 메모리 계층이 일상적인
  * 메뉴 이동을 커버하고, IndexedDB 는 debounce 후 비동기로만 쓴다.
+ *
+ * 회사별 분리(2026-11, JKM/투윙스): 두 계층 모두 회사마다 따로 1건씩 보관한다.
+ * 회사를 바꾸면 그 회사의 마지막 분석이 복원되고, 다른 회사 결과는 섞이지 않는다.
  */
 
+import type { Company } from "@/lib/company"
 import type { EnrichedRow, PipelineDiagnostics } from "@/lib/minus/types"
 
 export type RowWithId = EnrichedRow & { _rowId: number }
@@ -40,14 +44,18 @@ export type AnalysisSnapshot = {
  * 1) 메모리 계층 (메뉴 이동 복원)
  * --------------------------------------------------------------- */
 
-let memorySnapshot: AnalysisSnapshot | null = null
+const memorySnapshots = new Map<Company, AnalysisSnapshot>()
 
-export function getMemorySnapshot(): AnalysisSnapshot | null {
-  return memorySnapshot
+export function getMemorySnapshot(company: Company): AnalysisSnapshot | null {
+  return memorySnapshots.get(company) ?? null
 }
 
-export function setMemorySnapshot(snap: AnalysisSnapshot | null): void {
-  memorySnapshot = snap
+export function setMemorySnapshot(
+  company: Company,
+  snap: AnalysisSnapshot | null,
+): void {
+  if (snap) memorySnapshots.set(company, snap)
+  else memorySnapshots.delete(company)
 }
 
 /* ---------------------------------------------------------------
@@ -56,7 +64,13 @@ export function setMemorySnapshot(snap: AnalysisSnapshot | null): void {
 
 const DB_NAME = "jkm-minus"
 const STORE = "analysis"
-const KEY = "last" // 단일 레코드(마지막 분석 1건)
+/**
+ * 회사별 레코드 키(회사마다 마지막 분석 1건).
+ * JKM 은 분기 이전부터 쓰던 "last" 를 그대로 써서 기존 저장 결과가 그대로 복원된다.
+ */
+function keyFor(company: Company): string {
+  return company === "jkm" ? "last" : `last:${company}`
+}
 const DB_VERSION = 1
 
 function openDB(): Promise<IDBDatabase> {
@@ -71,13 +85,15 @@ function openDB(): Promise<IDBDatabase> {
   })
 }
 
-export async function loadFromIDB(): Promise<AnalysisSnapshot | null> {
+export async function loadFromIDB(
+  company: Company,
+): Promise<AnalysisSnapshot | null> {
   if (typeof indexedDB === "undefined") return null
   try {
     const db = await openDB()
     return await new Promise<AnalysisSnapshot | null>((resolve) => {
       const tx = db.transaction(STORE, "readonly")
-      const req = tx.objectStore(STORE).get(KEY)
+      const req = tx.objectStore(STORE).get(keyFor(company))
       req.onsuccess = () => {
         const v = req.result as AnalysisSnapshot | undefined
         const valid =
@@ -86,7 +102,7 @@ export async function loadFromIDB(): Promise<AnalysisSnapshot | null> {
         if (valid && v!.schemaVersion === SCHEMA_VERSION) {
           resolve(v!)
         } else {
-          if (valid) void clearIDB() // 옛 스키마 레코드는 지워 다음 방문에 다시 안 읽히게.
+          if (valid) void clearIDB(company) // 옛 스키마 레코드는 지워 다음 방문에 다시 안 읽히게.
           resolve(null)
         }
       }
@@ -98,14 +114,17 @@ export async function loadFromIDB(): Promise<AnalysisSnapshot | null> {
   }
 }
 
-export async function saveToIDB(snap: AnalysisSnapshot): Promise<boolean> {
+export async function saveToIDB(
+  company: Company,
+  snap: AnalysisSnapshot,
+): Promise<boolean> {
   if (typeof indexedDB === "undefined") return false
   try {
     const db = await openDB()
     const stamped: AnalysisSnapshot = { ...snap, schemaVersion: SCHEMA_VERSION }
     return await new Promise<boolean>((resolve) => {
       const tx = db.transaction(STORE, "readwrite")
-      tx.objectStore(STORE).put(stamped, KEY)
+      tx.objectStore(STORE).put(stamped, keyFor(company))
       tx.oncomplete = () => {
         db.close()
         resolve(true)
@@ -118,13 +137,13 @@ export async function saveToIDB(snap: AnalysisSnapshot): Promise<boolean> {
   }
 }
 
-async function clearIDB(): Promise<void> {
+async function clearIDB(company: Company): Promise<void> {
   if (typeof indexedDB === "undefined") return
   try {
     const db = await openDB()
     await new Promise<void>((resolve) => {
       const tx = db.transaction(STORE, "readwrite")
-      tx.objectStore(STORE).delete(KEY)
+      tx.objectStore(STORE).delete(keyFor(company))
       tx.oncomplete = () => {
         db.close()
         resolve()
@@ -136,8 +155,8 @@ async function clearIDB(): Promise<void> {
   }
 }
 
-/** 메모리 + IndexedDB 양쪽 초기화 (재업로드/리셋 시). */
-export function clearAnalysis(): void {
-  memorySnapshot = null
-  void clearIDB()
+/** 해당 회사의 메모리 + IndexedDB 양쪽 초기화 (재업로드/리셋 시). 다른 회사 결과는 유지. */
+export function clearAnalysis(company: Company): void {
+  memorySnapshots.delete(company)
+  void clearIDB(company)
 }
