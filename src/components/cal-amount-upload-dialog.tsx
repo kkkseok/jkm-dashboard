@@ -21,6 +21,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { appendCalAmountBatch } from "@/lib/cal-amount/actions"
+import { companyLabel, type Company } from "@/lib/company"
 import {
   parseCalAmountUpload,
   type SkippedRow,
@@ -44,6 +45,8 @@ function downloadTemplate() {
 type Phase = "idle" | "parsing" | "uploading" | "done" | "error"
 
 export type CalAmountUploadDialogProps = {
+  /** 저장할 회사 — 제목·안내에 크게 표시해 다른 회사에 잘못 올리지 않게 한다. */
+  company: Company
   open: boolean
   onOpenChange: (open: boolean) => void
   /**
@@ -56,6 +59,7 @@ export type CalAmountUploadDialogProps = {
 }
 
 export function CalAmountUploadDialog({
+  company,
   open,
   onOpenChange,
   onRowsInserted,
@@ -136,7 +140,7 @@ export function CalAmountUploadDialog({
     try {
       for (let i = 0; i < reversed.length; i += CHUNK_SIZE) {
         const chunk = reversed.slice(i, i + CHUNK_SIZE)
-        const rows = await appendCalAmountBatch(chunk)
+        const rows = await appendCalAmountBatch(company, chunk)
         // rows 는 INSERT 순서(id 오름차순). 상단 표시는 최신이 위 → 뒤집어 prepend.
         onRowsInserted(rows.slice().reverse())
         insertedCount += rows.length
@@ -185,8 +189,11 @@ export function CalAmountUploadDialog({
     <Dialog open={open} onOpenChange={handleRequestClose}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>엑셀 대량 업로드</DialogTitle>
+          <DialogTitle>{companyLabel(company)} 후정산금 엑셀 업로드</DialogTitle>
           <DialogDescription>
+            <span className="font-semibold text-primary">
+              {companyLabel(company)} 후정산금으로 저장됩니다.
+            </span>{" "}
             첫 행이 제목(A열 상품코드, B열 후정산금)인 엑셀을 올려 주세요.
             추가한 내용은 최신 값으로 목록 맨 위에 표시됩니다. 비밀번호(1111)
             보호 파일도 자동 처리됩니다.

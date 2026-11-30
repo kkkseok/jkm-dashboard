@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import type { CalAmountInput } from "@/lib/cal-amount/schema"
 import { appendCalAmount } from "@/lib/cal-amount/actions"
+import { companyLabel, type Company } from "@/lib/company"
 
 /**
  * 폼 전용 zod 스키마 (모든 필드 string).
@@ -58,6 +59,8 @@ type FormShape = z.input<typeof formSchema>
  * - lockProductCode: 분석 페이지에서 행 클릭 시 productCode 자동주입 + readonly
  */
 export type CalAmountFormDialogProps = {
+  /** 저장할 회사 — 제목에도 표시해 다른 회사에 잘못 넣지 않게 한다. */
+  company: Company
   open: boolean
   onOpenChange: (open: boolean) => void
   defaultValues?: Partial<{
@@ -83,6 +86,7 @@ function toFormValues(
 }
 
 export function CalAmountFormDialog({
+  company,
   open,
   onOpenChange,
   defaultValues,
@@ -138,7 +142,7 @@ export function CalAmountFormDialog({
     }
 
     try {
-      const row = await appendCalAmount(input)
+      const row = await appendCalAmount(company, input)
       toast.success("추가됨")
       onSaved?.({
         productCode: row.productCode,
@@ -153,7 +157,7 @@ export function CalAmountFormDialog({
     }
   }
 
-  const title = "후정산금 추가"
+  const title = `${companyLabel(company)} 후정산금 추가`
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

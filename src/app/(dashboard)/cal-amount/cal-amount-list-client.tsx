@@ -50,11 +50,14 @@ import {
   deleteCalAmount,
   deleteCalAmountMany,
 } from "@/lib/cal-amount/actions"
+import { companyLabel, type Company } from "@/lib/company"
 
 /** 업로드 중 화면 상단에 라이브로 유지할 최대 행 수 (DOM 폭증 방지). 나머지는 refresh 후 페이지네이션이 담당. */
 const LIVE_PREPEND_CAP = 200
 
 type Props = {
+  /** 지금 표시 중인 데이터의 회사 — 추가·업로드·삭제도 이 회사로 저장한다. */
+  company: Company
   initialRows: CalAmount[]
   total: number
   page: number
@@ -80,6 +83,7 @@ function formatDateTime(d: Date | string): string {
 }
 
 export function CalAmountListClient({
+  company,
   initialRows,
   total,
   page,
@@ -131,6 +135,15 @@ export function CalAmountListClient({
       router.replace(`/cal-amount?${next.toString()}`)
     })
   }
+
+  // 회사가 바뀌면 1페이지로 — 이전 회사의 페이지 번호가 남아 빈 화면이 되지 않게.
+  const prevCompanyRef = React.useRef(company)
+  React.useEffect(() => {
+    if (prevCompanyRef.current === company) return
+    prevCompanyRef.current = company
+    if (page > 1) goToPage(1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [company])
 
   function clearSearch() {
     setSearchInput("")
@@ -192,7 +205,7 @@ export function CalAmountListClient({
     if (!deleteTarget) return
     setIsDeleting(true)
     try {
-      await deleteCalAmount(deleteTarget.id)
+      await deleteCalAmount(company, deleteTarget.id)
       toast.success(`삭제됨: ${deleteTarget.productCode}`)
       setDeleteTarget(null)
       startTransition(() => {
@@ -210,7 +223,7 @@ export function CalAmountListClient({
     if (selectedIds.length === 0) return
     setIsBulkDeleting(true)
     try {
-      const count = await deleteCalAmountMany(selectedIds)
+      const count = await deleteCalAmountMany(company, selectedIds)
       toast.success(`${koInt.format(count)}건 삭제됨`)
       setBulkDeleteOpen(false)
       setRowSelection({})
@@ -350,6 +363,9 @@ export function CalAmountListClient({
       <header className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1">
           <p className="text-sm text-muted-foreground">
+            <span className="font-semibold text-primary">
+              {companyLabel(company)}
+            </span>{" "}
             상품코드별 후정산금 이력입니다. 같은 상품코드가 다시 추가되면
             최상단(최신)의 값이 분석 시 계산에 사용됩니다.
           </p>
@@ -369,8 +385,8 @@ export function CalAmountListClient({
       <Alert>
         <AlertTitle>
           {total > 0
-            ? `등록된 이력 ${koInt.format(total)}건`
-            : "아직 등록된 후정산금이 없습니다"}
+            ? `${companyLabel(company)} 등록된 이력 ${koInt.format(total)}건`
+            : `${companyLabel(company)}에 아직 등록된 후정산금이 없습니다`}
         </AlertTitle>
         <AlertDescription>
           최신 데이터가 최상단에 표시됩니다. 같은 상품코드가 다시 추가되면
@@ -554,6 +570,7 @@ export function CalAmountListClient({
 
       {/* 추가 Dialog */}
       <CalAmountFormDialog
+        company={company}
         open={addOpen}
         onOpenChange={setAddOpen}
         onSaved={handleSaved}
@@ -561,6 +578,7 @@ export function CalAmountListClient({
 
       {/* 엑셀 대량 업로드 Dialog */}
       <CalAmountUploadDialog
+        company={company}
         open={uploadOpen}
         onOpenChange={setUploadOpen}
         onRowsInserted={handleRowsInserted}

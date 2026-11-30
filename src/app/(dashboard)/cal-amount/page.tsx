@@ -1,4 +1,5 @@
 import { listCalAmount } from "@/lib/cal-amount/actions"
+import { getCompany } from "@/lib/company/server"
 import { CalAmountListClient } from "./cal-amount-list-client"
 
 const PAGE_SIZE = 100
@@ -29,7 +30,9 @@ export default async function CalAmountPage({
   const page =
     Number.isFinite(pageRaw) && pageRaw >= 1 ? Math.floor(pageRaw) : 1
 
-  const { rows, total } = await listCalAmount({
+  // 선택 회사(쿠키)의 후정산금만. 회사 전환 시 router.refresh() 로 다시 그려진다.
+  const company = await getCompany()
+  const { rows, total } = await listCalAmount(company, {
     search: q || undefined,
     page,
     pageSize: PAGE_SIZE,
@@ -37,6 +40,7 @@ export default async function CalAmountPage({
 
   return (
     <CalAmountListClient
+      company={company}
       initialRows={rows}
       total={total}
       page={page}

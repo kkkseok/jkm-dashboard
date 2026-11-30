@@ -12,11 +12,14 @@
  *   - 행 단위 에러는 스킵 + 로그.
  *
  * 주의: 이 스크립트는 **append** 한다. 재실행 시 데이터가 중복으로 쌓인다.
- *   완전 재import 가 목적이라면 먼저 Supabase SQL Editor 에서:
- *     TRUNCATE TABLE cal_amount RESTART IDENTITY;
- *   를 실행한 뒤 본 스크립트 실행.
+ *   완전 재import 가 목적이라면 먼저 Supabase SQL Editor 에서 **해당 회사 행만** 지운다:
+ *     DELETE FROM cal_amount WHERE company = 'jkm';
+ *   (TRUNCATE 는 다른 회사 후정산금까지 지우므로 쓰지 않는다.)
  *
- * 실행: `pnpm tsx scripts/import-cal-amount.ts`
+ * 회사(2026-11, JKM/투윙스 분기): `--company jkm|twowings` **필수**. 생략하면 에러로 멈춘다
+ *   (엉뚱한 회사에 대량으로 들어가는 실수 방지).
+ *
+ * 실행: `pnpm tsx scripts/import-cal-amount.ts --company jkm`
  * 환경변수: DATABASE_URL_UNPOOLED (Supabase Session Pooler 5432) 필요.
  */
 import { config } from 'dotenv'
@@ -28,6 +31,7 @@ import postgres from 'postgres'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import * as schema from '../src/db/schema'
 import { calAmount } from '../src/db/schema'
+import { COMPANIES, isCompany, type Company } from '../src/lib/company'
 
 const FILE = path.resolve(process.cwd(), 'docs/common/cal_amount.xlsx')
 
@@ -37,7 +41,24 @@ type Row = {
   [k: string]: unknown
 }
 
+/** `--company <key>` 또는 `--company=<key>`. 없거나 모르는 값이면 에러. */
+function parseCompanyArg(argv: string[]): Company {
+  const keys = COMPANIES.map((c) => c.key).join(' | ')
+  const i = argv.findIndex((a) => a === '--company' || a.startsWith('--company='))
+  const value =
+    i < 0 ? undefined : argv[i].includes('=') ? argv[i].split('=')[1] : argv[i + 1]
+  if (!isCompany(value)) {
+    throw new Error(
+      `--company 를 지정하세요 (${keys}). 받은 값: ${value ?? '(없음)'}`,
+    )
+  }
+  return value
+}
+
 async function main() {
+  const company = parseCompanyArg(process.argv.slice(2))
+  console.log(`회사: ${company}`)
+
   const url = process.env.DATABASE_URL_UNPOOLED
   if (!url) {
     throw new Error(
@@ -91,6 +112,7 @@ async function main() {
 
     try {
       await db.insert(calAmount).values({
+        company,
         productCode,
         extraSettlement,
       })

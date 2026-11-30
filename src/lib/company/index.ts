@@ -8,6 +8,8 @@
  * 이 파일은 서버/클라이언트 양쪽에서 import 하는 순수 정의만 둔다.
  */
 
+import { z } from 'zod'
+
 export const COMPANIES = [
   { key: 'jkm', label: 'JKM' },
   { key: 'twowings', label: '투윙스' },
@@ -16,6 +18,12 @@ export const COMPANIES = [
 export type Company = (typeof COMPANIES)[number]['key']
 
 export const DEFAULT_COMPANY: Company = 'jkm'
+
+/** Server Action 입력 검증용 — 클라이언트가 보낸 회사 키를 반드시 이걸로 확인한다. */
+export const companySchema = z.enum(
+  COMPANIES.map((c) => c.key) as [Company, ...Company[]],
+  { message: '회사 구분이 올바르지 않습니다' },
+)
 
 export const COMPANY_COOKIE = 'company'
 
