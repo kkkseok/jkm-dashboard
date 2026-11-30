@@ -89,6 +89,17 @@ describe('GS', () => {
     ])
   })
 
+  it('상품정보제공고시 표(/caution/)는 가져오지 않는다 — 공통 주의 이미지(caution_cj.jpg)는 파일 이름일 뿐이라 남는다', () => {
+    const desc = `<img src="https://jkman.mycafe24.com/CJ_Contents/detail_page/183558.jpg">
+      <img src="https://jjack333.cafe24.com/CJ_cheiljedang/caution/183558.jpg">
+      <img src="http://jjack333.cafe24.com/CJ_cheiljedang/caution/207340.JPG?v=2">
+      <img src="https://jjack333.cafe24.com/ESM/caution_cj.jpg">`
+    expect(extractGsDetail(desc).map((d) => d.url)).toEqual([
+      'https://jkman.mycafe24.com/CJ_Contents/detail_page/183558.jpg',
+      'https://jjack333.cafe24.com/ESM/caution_cj.jpg',
+    ])
+  })
+
   it('상세 이미지는 순서대로, 주석·상대경로·중복 제외', () => {
     const desc = `<div>
       <img src='https://asset.m-gs.kr/product/api/orgdesc/1/a/dims/optimize'>

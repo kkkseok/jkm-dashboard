@@ -11,11 +11,14 @@
  *   정렬 선별(조각)에서는 이런 배너만 조각으로 남아 diff 로 잡히고, 전 구간에서는 묻혀 same 이 되는 흔들림이 있었다.
  * 2026-11-27.1: 상품정보제공고시 표는 비교 대상이 아니다(사용자 확정) — 표 안의 내용 차이·표 유무·형식 모두 무시.
  *   고시 표만 제외한다. 같은 정보(중량·성분·원산지 등)가 패키지 사진이나 본문에서 다르면 계속 차이로 본다.
+ * 2026-11-30.1: 고시 표 이미지(GS …/caution/…)는 수집 단계에서 아예 빼고(extract.isGsNoticeTable), 해외 접속을 막는 이미지 서버는
+ *   서울 중계로 받는다. 못 받은 본문을 "GS 에 본문 없음"으로 판정하던 건들을 다시 판정하려고 버전을 올린다.
+ *   정렬 선별 조각이 무시 대상뿐이면 same(비교 불가로 보류하지 않음) — scripts/match/judge.ts 조각 안내.
  */
 
 import type { EvidenceCrop } from './evidence'
 
-export const RULES_VERSION = '2026-11-27.1'
+export const RULES_VERSION = '2026-11-30.1'
 
 export type Confidence = 'high' | 'medium' | 'low'
 

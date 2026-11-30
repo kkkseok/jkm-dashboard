@@ -21,6 +21,7 @@ import { mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import sharp from 'sharp'
+import { fetchImage } from './image-fetch'
 import { planPieces, splitPieces, type Gray, type Piece, type PxRange } from '../../src/lib/match/align'
 import { rangesToCrops, segmentsToCrops, type EvidenceCrop, type StripPart } from '../../src/lib/match/evidence'
 import { applyVerification, verifyTargets } from '../../src/lib/match/gate'
@@ -120,14 +121,15 @@ function claudeBin(): string {
   return 'claude'
 }
 
-async function download(url: string, referer?: string): Promise<Buffer> {
-  const res = await fetch(url, {
-    headers: { 'User-Agent': UA, ...(referer ? { Referer: referer } : {}) },
-    signal: AbortSignal.timeout(30_000),
+const download = (url: string, referer?: string): Promise<Buffer> =>
+  fetchImage(url, async () => {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': UA, ...(referer ? { Referer: referer } : {}) },
+      signal: AbortSignal.timeout(30_000),
+    })
+    if (!res.ok) throw new Error(`이미지 HTTP ${res.status}`)
+    return Buffer.from(await res.arrayBuffer())
   })
-  if (!res.ok) throw new Error(`이미지 HTTP ${res.status}`)
-  return Buffer.from(await res.arrayBuffer())
-}
 
 const toBlock = (buf: Buffer): ImageBlock => ({
   type: 'image',
@@ -289,6 +291,7 @@ export async function buildContent(
             '- 조각에 없는 부분은 양쪽이 같으니 차이로 적지 않는다.',
             '- 좌우가 함께 있는 조각은 같은 자리의 CJ(왼쪽)와 GS(오른쪽)다. 픽셀이 다르다는 것만 확인된 것이라(압축·크기 조정·재편집 차이일 수 있다) 내용이 실제로 다른지는 규칙대로 직접 비교해 판단하라. 한쪽 아래의 회색은 그쪽이 더 짧다는 뜻이다.',
             '- 한쪽만 있는 조각은 그 내용이 반대쪽 같은 자리에 같은 모습으로는 없다는 뜻이다. 다른 조각에 같은 내용이 있을 수 있으니 조각 전체를 보고 판단하라.',
+            '- 조각이 모두 규칙상 무시하는 것(판매처 전용 안내·브랜드 소개·원본에 없는 보조 이미지 등)뿐이면 detail 은 same 이다. 조각에 없는 본문은 이미 같다고 확인된 것이니 "비교할 본문이 없다"는 이유로 unsure 로 두지 않는다.',
             '- 상세 차이의 cjSegments·gsSegments 에는 구간 번호 대신 그 차이를 확인한 조각 번호를 양쪽 모두에 적어라.',
           ].join('\n')
   } else {

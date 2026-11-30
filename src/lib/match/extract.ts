@@ -122,7 +122,14 @@ export function extractGsDescUrl(html: string): string | null {
 }
 
 /**
- * GS 상세 기술서 HTML → 이미지 목록 (주석 안의 img 는 제외).
+ * GS 상세의 상품정보제공고시 표 이미지 — 판매사가 `…/caution/{자재코드}.jpg` 로 올린다(456쌍 중 455쌍에 1장씩, 2026-11-30 확인).
+ * 고시 표는 비교 대상이 아니라서 수집하지 않는다(사용자 확정 2026-11-30).
+ */
+const GS_NOTICE_TABLE_RE = /\/caution\/[^/?#]+\.(?:jpe?g|png|gif|webp)(?:[?#]|$)/i
+export const isGsNoticeTable = (url: string): boolean => GS_NOTICE_TABLE_RE.test(url)
+
+/**
+ * GS 상세 기술서 HTML → 이미지 목록 (주석 안의 img · 상품정보제공고시 표는 제외).
  * 상품 페이지 쪽 기술서는 첫 장만 src, 나머지는 지연 로딩용 data-src 라서 data-src 를 우선한다.
  */
 export function extractGsDetail(descHtml: string): DetailImageRef[] {
@@ -134,7 +141,7 @@ export function extractGsDetail(descHtml: string): DetailImageRef[] {
     const raw = attr('data-src') ?? attr('src')
     if (!raw) continue
     const url = decodeEntities(raw.startsWith('//') ? `https:${raw}` : raw)
-    if (!/^https?:\/\//i.test(url) || seen.has(url)) continue
+    if (!/^https?:\/\//i.test(url) || seen.has(url) || isGsNoticeTable(url)) continue
     seen.add(url)
     out.push({ url })
   }

@@ -17,6 +17,7 @@ import { drizzle } from 'drizzle-orm/postgres-js'
 import { and, desc, eq, inArray } from 'drizzle-orm'
 import * as schema from '../../src/db/schema'
 import { matchCheck, matchPair } from '../../src/db/schema'
+import { isGsNoticeTable } from '../../src/lib/match/extract'
 import type { Verdict } from '../../src/lib/match/judge-rules'
 import { buildContent, judgePair, type JudgeInput } from './judge'
 
@@ -66,7 +67,8 @@ async function main() {
         gsThumbUrl: c.gsThumbUrl,
         gsPageUrl: p.gsUrl,
         cjDetail: (c.cjDetail as Img[]) ?? [],
-        gsDetail: ((c.gsDetail as Img[]) ?? []).filter((d) => !d.common),
+        // 고시 표는 2026-11-30 부터 수집하지 않는다 — 그 전 수집 기록에 남아 있는 것도 뺀다.
+        gsDetail: ((c.gsDetail as Img[]) ?? []).filter((d) => !d.common && !isGsNoticeTable(d.url)),
       }
       const stored = j?.verdict as Verdict | null | undefined
       const detail: string[] = []

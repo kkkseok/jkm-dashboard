@@ -14,6 +14,10 @@ describe('friendlyFetchError', () => {
     ['GS 상세 기술서(prdImgDescd·prdDescUrl) 없음 — title=GS SHOP', /^GS 상품 페이지에서 상세 이미지/],
     ['GS 상세 이미지 0장', /^GS 상품 페이지에서 상세 이미지/],
     ['CJ __NUXT_DATA__ 없음', /^CJ 상품 페이지에서 상세 이미지/],
+    [
+      'GS 상세 이미지 내려받기 실패 — HTTP 403 (중계 icn1, 직접 HTTP 403) · https://jkman.mycafe24.com/CJ_Contents/detail_page/183558.jpg',
+      /^GS 상세 이미지 일부를 내려받지 못해 비교하지 않았습니다/,
+    ],
     ['fetch failed', /불러오지 못했습니다/],
     ['알 수 없는 오류', /이미지를 가져오지 못했습니다/],
   ]

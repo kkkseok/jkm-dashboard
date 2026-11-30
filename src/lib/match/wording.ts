@@ -13,6 +13,9 @@ const RETRY = '다음 자동 확인 때 다시 시도합니다.'
 /** 쌍 1건의 수집 실패 원문(scripts/match/run.ts collect) → 안내 문구. */
 export function friendlyFetchError(raw: string): string {
   const side = /^\s*CJ/.test(raw) ? 'CJ' : /^\s*GS/.test(raw) ? 'GS' : null
+  if (/상세 이미지 내려받기 실패/.test(raw)) {
+    return `${side ?? '쇼핑몰'} 상세 이미지 일부를 내려받지 못해 비교하지 않았습니다. ${RETRY}`
+  }
   if (/썸네일/.test(raw)) return `${side ?? '쇼핑몰'} 상품 페이지에서 대표 이미지를 찾지 못했습니다. 판매가 끝났거나 페이지가 바뀌었을 수 있습니다.`
   if (/기술서|상세 이미지 0장|__NUXT_DATA__/.test(raw)) {
     return `${side ?? '쇼핑몰'} 상품 페이지에서 상세 이미지를 찾지 못했습니다. 판매가 끝났거나 페이지가 바뀌었을 수 있습니다.`

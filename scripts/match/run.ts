@@ -51,6 +51,7 @@ import {
   type SideHashes,
 } from '../../src/lib/match/gate'
 import { RULES_VERSION, type Verdict } from '../../src/lib/match/judge-rules'
+import { fetchImage, isMissingImage } from './image-fetch'
 import { judgePair, JudgeSkipError, type JudgeResult } from './judge'
 import { MATCH_STATUSES, type MatchStatus } from '../../src/lib/match/types'
 
@@ -145,10 +146,11 @@ async function getText(url: string, referer?: string): Promise<string> {
   return (await request(url, referer)).text()
 }
 const getHash = async (url: string, referer?: string) =>
-  sha256(new Uint8Array(await (await request(url, referer)).arrayBuffer()))
+  sha256(new Uint8Array(await fetchImage(url, async () => Buffer.from(await (await request(url, referer)).arrayBuffer()))))
 
 /** 상세 이미지 해시. 같은 URL 은 직전 수집 해시를 재사용(cache) — CJ 는 업로드마다 새 파일명, GS 는 리소스별 토큰 URL. */
 async function hashDetail(
+  side: 'CJ' | 'GS',
   refs: DetailImageRef[],
   cache: Map<string, string>,
   referer?: string,
@@ -159,8 +161,13 @@ async function hashDetail(
       if (cached) return { ...r, hash: cached }
       try {
         return { ...r, hash: await getHash(r.url, referer) }
-      } catch {
-        return { ...r, hash: null } // 깨진 이미지도 "상태"로 기록 → combineHashes 에서 missing
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e)
+        // 없는 이미지(404)는 페이지에 실제로 깨져 보이는 "상태"다 → missing 으로 기록하고 판정은 진행한다.
+        if (isMissingImage(e)) return { ...r, hash: null }
+        // 그 밖의 실패(접속 차단·시간 초과)는 못 받은 것이다. 빠진 채로 판정하면 "본문 없음"으로 오판하므로
+        // 쌍 전체를 수집 실패로 돌린다(2026-11-30: jkman.mycafe24.com 403 으로 고시 표만 판정되던 문제).
+        throw new Error(`${side} 상세 이미지 내려받기 실패 — ${msg} · ${r.url}`)
       }
     }),
   )
@@ -193,8 +200,8 @@ async function collect(
   const [cjThumbHash, gsThumbHash, cjDetail, gsDetail] = await Promise.all([
     getHash(cjThumbUrl),
     getHash(gsThumbUrl, pair.gsUrl),
-    hashDetail(cjRefs, cache),
-    hashDetail(gsRefs, cache, pair.gsUrl),
+    hashDetail('CJ', cjRefs, cache),
+    hashDetail('GS', gsRefs, cache, pair.gsUrl),
   ])
   return { cjThumbUrl, gsThumbUrl, cjThumbHash, gsThumbHash, cjDetail, gsDetail }
 }
