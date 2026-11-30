@@ -24,14 +24,14 @@ import {
  * **company** (2026-11, JKM/투윙스 분기): 후정산금은 사업자별로 다르다.
  *   - 값은 `src/lib/company` 의 키(`jkm` / `twowings`). winner 판정도 회사 안에서.
  *   - 기존 행은 마이그레이션에서 전부 `jkm` 으로 채운다.
- *   - DB default `'jkm'` 은 **배포 전환용**: 마이그레이션 적용 후에도 company 를 모르는
- *     이전 버전 코드(운영 중)의 INSERT 가 깨지지 않게 한다.
+ *   - DB default 없음(0012 에서 제거): company 를 빠뜨린 INSERT 는 조용히 jkm 으로 들어가지 않고
+ *     NOT NULL 에러로 막힌다. (0011 의 default 'jkm' 은 배포 전환용이었다.)
  */
 export const calAmount = pgTable(
   'cal_amount',
   {
     id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
-    company: text('company').notNull().default('jkm'),
+    company: text('company').notNull(),
     productCode: text('product_code').notNull(),
     extraSettlement: integer('extra_settlement').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true })

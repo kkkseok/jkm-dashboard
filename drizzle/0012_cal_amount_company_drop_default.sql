@@ -1,0 +1,1 @@
+ALTER TABLE "cal_amount" ALTER COLUMN "company" DROP DEFAULT;

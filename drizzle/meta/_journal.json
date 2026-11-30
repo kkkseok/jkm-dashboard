@@ -85,6 +85,13 @@
       "when": 1796025670626,
       "tag": "0011_cal_amount_company",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1796027165052,
+      "tag": "0012_cal_amount_company_drop_default",
+      "breakpoints": true
     }
   ]
 }
