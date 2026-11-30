@@ -382,9 +382,13 @@ function pieceEvidence(d: Verdict['differences'][number], layout: Layout, pieces
     .filter((n) => Number.isInteger(n) && n >= 1 && n <= pieces.length)
     .map((n) => pieces[n - 1])
   const ranges = (side: 'cj' | 'gs') => picked.map((p) => p[side]).filter((r): r is PxRange => r !== null)
+  // 지목한 조각 중에 한쪽에만 있는 조각이 있으면 표시해 둔다 — 반대쪽에 그 내용이 없다는 것이 자리 맞춤으로 확인된 것.
+  const only = (side: 'cj' | 'gs', other: 'cj' | 'gs') => picked.some((p) => p[side] !== null && p[other] === null)
   return {
     cjEvidence: rangesToCrops(layout.cjParts, ranges('cj'), DETAIL_WIDTH),
     gsEvidence: rangesToCrops(layout.gsParts, ranges('gs'), DETAIL_WIDTH),
+    ...(only('cj', 'gs') && { cjOnly: true }),
+    ...(only('gs', 'cj') && { gsOnly: true }),
   }
 }
 
@@ -434,7 +438,7 @@ function readUsage(result: Record<string, unknown>) {
  * 근거 재검증 — diff 영역의 차이마다 근거 부분을 **원본 이미지에서**(띠처럼 폭 700 으로 줄이지 않고) 잘라 다시 묻는다.
  * 반환: 재검증을 반영한 판정 + 집계 + 사용량. 대상이 없으면 null.
  */
-async function verifyDifferences(verdict: Verdict, gsPageUrl: string, model: string) {
+async function verifyDifferences(verdict: Verdict, gsPageUrl: string, model: string, aligned: boolean) {
   const targets = verifyTargets(verdict)
   if (targets.length === 0) return null
 
@@ -462,7 +466,9 @@ async function verifyDifferences(verdict: Verdict, gsPageUrl: string, model: str
     const d = verdict.differences[pos]
     content.push({
       type: 'text',
-      text: `[차이 ${n + 1}] (${d.area === 'thumbnail' ? '썸네일' : '상세'}) ${d.what}\n- 1차 검수자가 본 CJ: ${d.cj}\n- 1차 검수자가 본 GS: ${d.gs}`,
+      text: `[차이 ${n + 1}] (${d.area === 'thumbnail' ? '썸네일' : '상세'}) ${d.what}\n- 1차 검수자가 본 CJ: ${d.cj}\n- 1차 검수자가 본 GS: ${d.gs}${
+        d.cjOnly ? '\n- 자리 맞춤으로 확인: CJ 근거 가운데 GS 상세에는 같은 내용이 없는 부분이 있다.' : ''
+      }${d.gsOnly ? '\n- 자리 맞춤으로 확인: GS 근거 가운데 CJ 상세에는 같은 내용이 없는 부분이 있다.' : ''}`,
     })
     for (const [label, crops, referer] of [
       ['CJ(원본)', d.cjEvidence ?? [], undefined],
@@ -470,7 +476,16 @@ async function verifyDifferences(verdict: Verdict, gsPageUrl: string, model: str
     ] as const) {
       const picked = crops.slice(0, VERIFY_CROPS_PER_SIDE)
       if (picked.length === 0) {
-        content.push({ type: 'text', text: `[차이 ${n + 1} · ${label} 근거] 없음 — 1차 검수자가 이 쪽에서는 해당 부분을 지목하지 않았다.` })
+        // 정렬 선별로 보낸 상세 차이에서 한쪽 근거가 비면, 지목된 조각이 전부 반대쪽에만 있는 조각이다 —
+        // 그 내용이 이쪽에 없다는 것은 자리 맞춤(코드)으로 이미 확인됐다. 재검증이 "근거가 없어 확인 불가"로
+        // 확신을 낮춰 본문 누락이 매번 보류로 가던 것을 막는다(2026-11-30, 199920·220303).
+        const absent = aligned && d.area === 'detail'
+        content.push({
+          type: 'text',
+          text: absent
+            ? `[차이 ${n + 1} · ${label} 근거] 없음(자리 맞춤으로 확인) — 반대쪽 근거와 같은 내용이 이쪽 상세에는 없다.`
+            : `[차이 ${n + 1} · ${label} 근거] 없음 — 1차 검수자가 이 쪽에서는 해당 부분을 지목하지 않았다.`,
+        })
         continue
       }
       for (const [k, c] of picked.entries()) {
@@ -518,7 +533,7 @@ export async function judgePair(input: JudgeInput, model: string): Promise<Judge
   let verify: VerifyStats | null = null
   if (process.env.MATCH_VERIFY === 'on') {
     try {
-      const v = await verifyDifferences(verdict, input.gsPageUrl, model)
+      const v = await verifyDifferences(verdict, input.gsPageUrl, model, layout.pieces !== null)
       if (v) {
         verdict = v.verdict
         verify = v.stats
