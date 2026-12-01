@@ -34,6 +34,6 @@ export function toOutputAoa(rows: OutputRow[]): (string | number)[][] {
 export function downloadGroupUpload(rows: OutputRow[], fileName: string): void {
   const ws = XLSX.utils.aoa_to_sheet(toOutputAoa(rows))
   const wb = XLSX.utils.book_new()
-  XLSX.utils.book_append_sheet(wb, ws, 'group_upload')
+  XLSX.utils.book_append_sheet(wb, ws, '그룹상품등록') // 시트 이름 한글(2026-12 사용자 요청)
   XLSX.writeFile(wb, fileName)
 }
