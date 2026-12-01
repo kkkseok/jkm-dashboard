@@ -59,6 +59,49 @@ export const PRODUCT_INFO = {
   },
 } as const
 
+/**
+ * 밸루어 상품 마스터 (`밸루어_product_master_*.xlsx`) — 2026-12, 브랜드별 마스터.
+ *
+ * CJ 마스터와 양식이 다르다. CJ 처럼 **헤더 이름으로** 위치를 찾는다(`parse-velour.ts`).
+ *   - `메인리스트` 시트: 헤더 행 = 상단 headerScanRows 행 중 `사방넷 코드` 가 있는 행.
+ *       · 채널 = `브랜드` 다음 ~ `사방넷 코드` 직전(헤더 있는 컬럼) **+** 그 오른쪽 계산 영역 중
+ *         헤더가 `(NN%)` 수수료 표기인 컬럼(예: AY `카카오스토어 (12%)`).
+ *       · 자체코드가 없다. `Erpia 코드` 에 ERP 코드가 바로 있고, 묶음 행은 값이 `복합`.
+ *       · `구성` = 단품 수량(x2 → 2), 묶음은 1 (CJ 와 같음).
+ *       · 묶음 내품 = `매입단가` 수식 `(AJ9*1)+(AJ10*1)` 의 참조 행 → 그 행의 Erpia 코드.
+ *         ※ **수량은 수식이 아니라 상품명 `x숫자개`** (사용자 확정 2026-12-01 — 파일 수식에 오류가 많다).
+ *   - ERP 상품명은 이 파일(`메인정책리스트`)이 아니라 **공통 ERP 코드표**(product_info.xlsx)에서 온다.
+ */
+export const VELOUR_MASTER = {
+  mainSheet: '메인리스트',
+  headerScanRows: 20,
+  headerScanCols: 200,
+  headers: {
+    sabangnetCode: '사방넷 코드',
+    erpCode: 'Erpia 코드',
+    productName: '상품명',
+    quantity: '구성',
+    /** 채널 범위의 왼쪽 경계(이 컬럼 다음부터 채널). */
+    brand: '브랜드',
+  },
+  /** 묶음 수식이 든 매입단가 컬럼 헤더 패턴(공백 제거 후). 예: "매입단가 (vat+)". */
+  bundleFormulaHeader: /^매입단가/,
+  /** 오른쪽 계산 영역에서 채널로 인정할 헤더 — 수수료 `(NN%)` 표기. */
+  extraChannelHeader: /\(\s*\d+(?:\.\d+)?\s*%\s*\)/,
+  /** Erpia 코드 칸이 이 값이면 묶음. */
+  compositeLabel: '복합',
+  /** ERP 코드로 인정하는 형식(숫자). 빈칸·텍스트면 매핑할 ERP 코드가 없는 행으로 본다. */
+  erpCodeRe: /^\d+$/,
+} as const
+
+export type VelourHeaderKey = keyof typeof VELOUR_MASTER.headers
+
+/**
+ * 밸루어 묶음 상품명에서 내품별 수량 추출 — `샴푸 x3개+트리트먼트 x1개` → [3, 1].
+ * 수식 내품 순서와 상품명 `+` 순서가 같다(2611 파일 묶음 20건 전수 확인).
+ */
+export const VELOUR_NAME_QTY_RE = /[xX×]\s*(\d+)\s*개/g
+
 /** 구분 셀 값이 이 값이면 복합(묶음). 그 외는 단품. */
 export const COMPOSITE_LABEL = '복합'
 
@@ -69,9 +112,10 @@ export const BUNDLE_PREFIX = '★'
 export const SABANGNET_CODE_RE = /^\d{4,}$/
 
 /**
- * 채널 셀 값이 유효 마켓코드인지 — 영숫자(및 . _ -)로만 구성.
+ * 마켓코드 토큰이 유효한지 — 영숫자(및 . _ -)로만 구성.
  * 채널 셀에는 마켓코드 대신 "등록안함"/"등록예정" 같은 한글 상태 텍스트가 들어가기도 한다.
  * 그런 값은 마켓코드가 아니므로 적재에서 제외한다. (마켓코드 예: 2501693578, LO2512160591)
+ * 셀 전체가 아니라 **공백으로 나눈 토큰 단위**로 검사한다 — `parse-utils.ts` `splitMarketCodes`.
  */
 export const MARKET_CODE_RE = /^[A-Za-z0-9._-]+$/
 

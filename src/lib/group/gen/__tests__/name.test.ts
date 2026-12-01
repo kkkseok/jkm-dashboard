@@ -67,3 +67,33 @@ describe('buildGroupName — 묶음', () => {
     )
   })
 })
+
+describe('밸루어 — 묶음 2번째+ 내품 접두 (2026-12, CJ 와 위계 맞춤)', () => {
+  it('(채널표기)-[밸루어]- 까지 제거하고 브랜드(대괄호 없음)는 남긴다', () => {
+    expect(
+      stripBrandPrefix('(M)-[밸루어]-히말라야-허브나드-트리트먼트-시그니처향-1000ml-2개-(용기)', 'velour'),
+    ).toBe('히말라야-허브나드-트리트먼트-시그니처향-1000ml-2개-(용기)')
+  })
+
+  it('CJ 규칙은 대괄호 하나짜리 이름을 건드리지 않는다 (브랜드별 분리 회귀)', () => {
+    const name = '(M)-[밸루어]-히말라야-허브나드-샴푸'
+    expect(stripBrandPrefix(name)).toBe(name)
+    expect(stripBrandPrefix(name, 'cj')).toBe(name)
+  })
+
+  it('밸루어 묶음 그룹상품명', () => {
+    expect(
+      buildGroupName({
+        marketName: 'A-G마켓(jkman4)',
+        marketCode: '4270575063',
+        brand: 'velour',
+        items: [
+          { erpName: '(M)-[밸루어]-히말라야-허브나드-샴푸-시그니처향-1000ml-2개-(용기)', quantity: 1 },
+          { erpName: '(M)-[밸루어]-히말라야-허브나드-트리트먼트-시그니처향-1000ml-2개-(용기)', quantity: 1 },
+        ],
+      }),
+    ).toBe(
+      '(M)-[밸루어]-히말라야-허브나드-샴푸-시그니처향-1000ml-2개-(용기)x1+히말라야-허브나드-트리트먼트-시그니처향-1000ml-2개-(용기)x1-[G마켓]-[4270575063]-[그룹]',
+    )
+  })
+})

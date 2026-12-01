@@ -18,11 +18,22 @@ import {
  *
  * 매핑 체인 (no_mapping → group_upload):
  *   마켓코드(H)
- *     → group_market_map (marketCode) → selfCode / 수량 / 단품·복합
+ *     → group_market_map (marketCode) → brand / selfCode / 수량 / 단품·복합
  *         · 단품: selfCode → group_erp_code → ERPia 상품코드/상품명
- *         · 복합: selfCode(★…) → group_bundle_item → 내품 selfCode·수량 → 각 group_erp_code
+ *         · 복합: 사방넷코드 → group_bundle_item → 내품 selfCode·수량 → 각 group_erp_code
+ *     selfCode 로 group_erp_code 를 찾는 키는 브랜드마다 다르다(CJ=자체코드, 밸루어=ERP 코드).
  *
  * 소스 컬럼 출처는 docs/common/product_master.xlsx, product_info.xlsx 기준.
+ *
+ * **brand** (2026-12, 브랜드별 상품 마스터): 상품 마스터에서 나오는 두 테이블
+ * (group_market_map / group_bundle_item)은 `src/lib/group/brands` 의 키(`cj` / `velour`)를 갖는다.
+ * 브랜드마다 마스터 양식·파서가 달라 적재는 브랜드 단위로 "그 브랜드만 비우고 새로" 한다.
+ * 기존 행은 마이그레이션 0013 에서 전부 `cj` 로 채웠다. ERP 코드표(group_erp_code)는 공통이라 brand 가 없다.
+ *   - 마켓코드는 **전 브랜드 통틀어 유일**(no_mapping 한 파일에 브랜드가 섞여 와서 마켓코드만으로
+ *     브랜드가 정해져야 한다). 다른 브랜드와 겹치면 적재가 UNIQUE 에러로 멈춘다.
+ *   - 묶음 내품은 브랜드 안에서만 유일 — 조회도 마켓코드 행의 브랜드로 한정한다.
+ *   - 0013 의 default 'cj' 는 배포 전환용(구 코드가 brand 없이 INSERT 해도 깨지지 않게).
+ *     새 코드 배포 후 cal_amount.company(0011→0012) 처럼 default 를 제거한다.
  */
 
 /**
@@ -43,6 +54,7 @@ export const groupMarketMap = pgTable(
   'group_market_map',
   {
     id: bigserial('id', { mode: 'number' }).primaryKey(),
+    brand: text('brand').notNull().default('cj'),
     marketCode: text('market_code').notNull(),
     sabangnetCode: text('sabangnet_code').notNull(),
     selfCode: text('self_code'),
@@ -57,10 +69,12 @@ export const groupMarketMap = pgTable(
       .defaultNow(),
   },
   (t) => [
-    // 마켓코드는 상품 식별의 키 — 전역 유일.
+    // 마켓코드는 상품 식별의 키 — 전 브랜드 통틀어 유일.
     uniqueIndex('group_market_map_market_code_uniq').on(t.marketCode),
     // selfCode 로 묶음/ERP 역조회 가속.
     index('group_market_map_self_code_idx').on(t.selfCode),
+    // 브랜드 단위 비우기(재적재)·현황 집계용.
+    index('group_market_map_brand_idx').on(t.brand),
   ],
 )
 
@@ -85,31 +99,43 @@ export const groupBundleItem = pgTable(
   'group_bundle_item',
   {
     id: bigserial('id', { mode: 'number' }).primaryKey(),
+    brand: text('brand').notNull().default('cj'),
     bundleSabangnetCode: text('bundle_sabangnet_code').notNull(),
     seq: integer('seq').notNull(),
     componentSelfCode: text('component_self_code').notNull(),
     quantity: integer('quantity').notNull(),
   },
   (t) => [
-    uniqueIndex('group_bundle_item_bundle_seq_uniq').on(
+    uniqueIndex('group_bundle_item_brand_bundle_seq_uniq').on(
+      t.brand,
       t.bundleSabangnetCode,
       t.seq,
     ),
-    index('group_bundle_item_bundle_idx').on(t.bundleSabangnetCode),
+    index('group_bundle_item_brand_bundle_idx').on(
+      t.brand,
+      t.bundleSabangnetCode,
+    ),
   ],
 )
 
 /**
- * group_erp_code — 자체코드 → ERPia 상품코드/상품명.
+ * group_erp_code — ERPia 상품코드표 (전 브랜드 **공통**, brand 없음).
  *
- * product_info.xlsx (A 상품코드 / B 상품명 / C 자체코드) 에서 적재.
- * 그룹 업로드 출력의 F(상품코드)·G(상품명)·B(그룹상품명) 원천.
+ * product_info.xlsx (A 상품코드 / B 상품명 / C 자체코드) 에서 적재. 업로드마다 통째 교체.
+ * 그룹 업로드 출력의 F(상품코드)·G(상품명)·B(그룹상품명)·M(자체코드) 원천.
+ *
+ * 2026-12 (0014): ERP 코드표는 브랜드 공통 파일이라 0013 에서 붙였던 brand 를 다시 뺐다.
+ *   - **키 = ERP 코드(erp_code, 유일)**. 자체코드가 없는 상품(밸루어 — ERPia 에 자체코드 미기입)도 적재한다.
+ *   - 브랜드마다 찾는 키가 다르다(`src/lib/group/brands` `erpLookup`):
+ *       CJ = 자체코드(self_code) / 밸루어 = ERP 코드(erp_code).
+ *   - 자체코드는 유일하지 않다 — 같은 자체코드에 (G)/[B2B] 변형 ERP 코드가 붙는다(파일 기준 292건).
+ *     자체코드 조회는 파일 순서상 첫 행(id 최소)을 쓴다(예전 "첫 등장만 반영"과 같은 결과).
  */
 export const groupErpCode = pgTable(
   'group_erp_code',
   {
     id: bigserial('id', { mode: 'number' }).primaryKey(),
-    selfCode: text('self_code').notNull(),
+    selfCode: text('self_code'),
     erpCode: text('erp_code').notNull(),
     erpName: text('erp_name').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true })
@@ -119,7 +145,10 @@ export const groupErpCode = pgTable(
       .notNull()
       .defaultNow(),
   },
-  (t) => [uniqueIndex('group_erp_code_self_code_uniq').on(t.selfCode)],
+  (t) => [
+    uniqueIndex('group_erp_code_erp_code_uniq').on(t.erpCode),
+    index('group_erp_code_self_code_idx').on(t.selfCode),
+  ],
 )
 
 export type GroupMarketMap = typeof groupMarketMap.$inferSelect

@@ -27,6 +27,8 @@ import { resolveGroupUpload } from "@/lib/group/gen/actions"
 import { downloadGroupUpload, toOutputAoa } from "@/lib/group/gen/build"
 import type { OutputRow, ResolveResult } from "@/lib/group/gen/types"
 import type { GroupSourceStatus } from "@/lib/group/actions"
+import { groupBrandsOf } from "@/lib/group/brands"
+import { type Company, companyLabel } from "@/lib/company"
 
 const koInt = new Intl.NumberFormat("ko-KR")
 
@@ -107,12 +109,16 @@ function outputFileName(inputName: string): string {
 }
 
 export function GroupUploadClient({
+  company,
   sourceReady,
   status,
 }: {
+  company: Company
   sourceReady: boolean
   status: GroupSourceStatus
 }) {
+  const brands = groupBrandsOf(company)
+  const noBrands = brands.length === 0
   const [phase, setPhase] = React.useState<Phase>("idle")
   const [fileName, setFileName] = React.useState("")
   const [result, setResult] = React.useState<ResolveResult | null>(null)
@@ -133,7 +139,7 @@ export function GroupUploadClient({
         throw new Error("마켓코드가 있는 주문 행을 찾지 못했습니다. 미매핑 주문 파일(no_mapping.xlsx)이 맞는지 확인해 주세요.")
       }
       setPhase("resolving")
-      const res = await resolveGroupUpload(lines)
+      const res = await resolveGroupUpload(company, lines)
       setResult(res)
       setPhase("ready")
       toast.success(
@@ -155,7 +161,7 @@ export function GroupUploadClient({
   function onDrop(e: React.DragEvent) {
     e.preventDefault()
     setDragOver(false)
-    if (busy) return
+    if (busy || noBrands) return
     const file = e.dataTransfer.files?.[0]
     if (file) void handleFile(file)
   }
@@ -173,22 +179,42 @@ export function GroupUploadClient({
         </p>
       </div>
 
-      {!sourceReady && (
-        <Alert variant="destructive">
-          <AlertTitle>소스 데이터가 비어 있습니다</AlertTitle>
+      {noBrands ? (
+        <Alert>
+          <AlertTitle>등록된 브랜드가 없습니다</AlertTitle>
           <AlertDescription>
-            먼저 <span className="font-medium">그룹 매핑 소스</span> 메뉴에서 상품 마스터·ERP 코드를 등록하세요.
+            {companyLabel(company)}에는 아직 그룹 매핑 브랜드가 없습니다. 헤더에서 다른 회사를 선택하세요.
           </AlertDescription>
         </Alert>
+      ) : (
+        !sourceReady && (
+          <Alert variant="destructive">
+            <AlertTitle>소스 데이터가 비어 있습니다</AlertTitle>
+            <AlertDescription>
+              먼저 <span className="font-medium">그룹 매핑 소스</span> 메뉴에서 상품 마스터·ERP 코드를 등록하세요.
+            </AlertDescription>
+          </Alert>
+        )
       )}
 
       <Card>
         <CardHeader>
           <CardTitle>no_mapping 업로드 → group_upload 생성</CardTitle>
           <CardDescription>
-            마켓코드(H열) 기준으로 매핑합니다. 소스 현황 · 마켓 {koInt.format(status.marketCount)} · 묶음{" "}
-            {koInt.format(status.bundleCount)} · ERP {koInt.format(status.erpCount)}
+            마켓코드(H열) 기준으로 {companyLabel(company)} 브랜드(
+            {brands.map((b) => b.label).join(" · ") || "없음"}) 안에서 매핑합니다. 브랜드가 섞인 파일
+            하나를 그대로 올리면 됩니다.
           </CardDescription>
+          <p className="text-xs text-muted-foreground">
+            소스 현황 ·{" "}
+            {brands.map((b) => (
+              <span key={b.key}>
+                {b.label} 마켓 {koInt.format(status.brands[b.key].marketCount)} · 묶음{" "}
+                {koInt.format(status.brands[b.key].bundleCount)} ·{" "}
+              </span>
+            ))}
+            ERP 코드표(공통) {koInt.format(status.erp.count)}
+          </p>
         </CardHeader>
 
         <CardContent className="space-y-3">
@@ -201,7 +227,7 @@ export function GroupUploadClient({
             }}
             onDragLeave={() => setDragOver(false)}
             onDrop={onDrop}
-            disabled={busy}
+            disabled={busy || noBrands}
             className={`flex w-full flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed p-6 text-center transition-colors disabled:opacity-60 ${
               dragOver
                 ? "border-primary bg-primary/5"

@@ -5,6 +5,8 @@
  * 컬럼 위치는 docs/group/no_mapping_*.xlsx (사방넷 "미매핑 주문" export) 기준.
  */
 
+import type { GroupBrand } from '../brands'
+
 /**
  * no_mapping.xlsx — 매핑 안 된 주문 목록 (입력).
  *
@@ -56,3 +58,17 @@ export const GROUP_NAME_SUFFIX_TAG = '그룹'
  * 시작이 이 형태가 아니면(괄호/브랜드 구조 아님) 원본 유지.
  */
 export const BRAND_PREFIX_RE = /^\([^)]*\)-\[[^\]]*\]-\[[^\]]*\]-/
+
+/**
+ * 밸루어 ERP 상품명 접두 — `(채널표기)-[밸루어]-` (2026-12, 사용자 확정: CJ 와 위계를 맞춘다).
+ * 밸루어 ERP 상품명엔 대괄호가 회사(`[밸루어]`) 하나뿐이라 CJ 정규식에 안 걸린다.
+ * 예: "(M)-[밸루어]-히말라야-허브나드-트리트먼트-…" → "히말라야-허브나드-트리트먼트-…"
+ * 브랜드(허브나드·부케가르니)는 대괄호가 없어 구분할 수 없으므로 남는다.
+ */
+export const VELOUR_PREFIX_RE = /^\([^)]*\)-\[[^\]]*\]-/
+
+/** 브랜드별 묶음 2번째+ 내품 접두 정규식. */
+export const GROUP_NAME_PREFIX_RE: Record<GroupBrand, RegExp> = {
+  cj: BRAND_PREFIX_RE,
+  velour: VELOUR_PREFIX_RE,
+}

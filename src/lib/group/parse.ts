@@ -18,13 +18,13 @@ import { colToIdx, decryptWorkbookBuffer } from '@/lib/minus/parse'
 import {
   BUNDLE_PREFIX,
   COMPOSITE_LABEL,
-  MARKET_CODE_RE,
   PRODUCT_INFO,
   PRODUCT_MASTER_RAW as PM,
   type ProductMasterHeaderKey,
   SABANGNET_CODE_RE,
   bundleFormulaRe,
 } from './mapping'
+import { norm, normHeader, parseIntOrNull, pushSample, splitMarketCodes } from './parse-utils'
 import type {
   BundleItemInput,
   MarketMapInput,
@@ -32,23 +32,6 @@ import type {
   ProductMasterLayout,
   ProductMasterParseResult,
 } from './types'
-
-const norm = (v: unknown): string => (v == null ? '' : String(v).trim())
-
-/** 정수 파싱. 빈/비정수 → null. */
-function parseIntOrNull(v: unknown): number | null {
-  const n = Number.parseInt(norm(v), 10)
-  return Number.isFinite(n) ? n : null
-}
-
-/** 경고 배열에 최대 maxSamples 개까지만 추가하는 헬퍼. */
-function pushSample(warnings: string[], prefix: string, msg: string, cap: number) {
-  const count = warnings.filter((w) => w.startsWith(prefix)).length
-  if (count < cap) warnings.push(`${prefix}${msg}`)
-}
-
-/** 헤더 비교용 정규화 — 공백(줄바꿈 포함) 전부 제거. */
-const normHeader = (v: unknown): string => norm(v).replace(/\s+/g, '')
 
 /**
  * 상품 마스터 시트에서 헤더 이름으로 레이아웃을 찾는다.
@@ -202,29 +185,29 @@ export async function parseProductMasterRaw(
     const quantity = parseIntOrNull(row[qtyIdx])
 
     // 1) 채널 마켓코드(탐지된 채널 범위 전체) 펼치기 — 마켓코드가 키.
+    //    한 셀에 공백으로 이어 적은 코드는 각각, 괄호 메모·상태 텍스트는 제외(splitMarketCodes).
     for (let ci = chFirst; ci <= chLast; ci++) {
-      const marketCode = norm(row[ci])
-      if (marketCode === '') continue
-      if (!MARKET_CODE_RE.test(marketCode)) continue // "등록안함" 등 상태 텍스트 제외
-      if (seenMarket.has(marketCode)) {
-        dupMarketCount++
-        pushSample(
-          warnings,
-          '[마켓코드 중복] ',
-          `${marketCode} (사방넷 ${sabangnetCode}) — 첫 등장만 사용`,
-          5,
-        )
-        continue
+      for (const marketCode of splitMarketCodes(row[ci])) {
+        if (seenMarket.has(marketCode)) {
+          dupMarketCount++
+          pushSample(
+            warnings,
+            '[마켓코드 중복] ',
+            `${marketCode} (사방넷 ${sabangnetCode}) — 첫 등장만 사용`,
+            5,
+          )
+          continue
+        }
+        seenMarket.set(marketCode, ri)
+        marketRows.push({
+          marketCode,
+          sabangnetCode,
+          selfCode,
+          productName,
+          isComposite,
+          quantity,
+        })
       }
-      seenMarket.set(marketCode, ri)
-      marketRows.push({
-        marketCode,
-        sabangnetCode,
-        selfCode,
-        productName,
-        isComposite,
-        quantity,
-      })
     }
 
     // 2) 묶음(복합 + ★) → 매입가 수식 분해. 키는 SKU 유일한 사방넷코드(D).
@@ -304,34 +287,41 @@ export async function parseProductInfo(
   const erpNameIdx = colToIdx(PRODUCT_INFO.cols.erpName)
   const selfCodeIdx = colToIdx(PRODUCT_INFO.cols.selfCode)
 
+  // 공통 ERP 코드표 — 키는 ERP 코드. 자체코드 미기입 행(밸루어 등)도 적재한다(2026-12):
+  // 밸루어는 ERP 코드로 찾는다(brands.ts erpLookup). 예전엔 자체코드 없는 행을 버려 밸루어가 전부 빠졌다.
   const erpRows: ProductInfoParseResult['erpRows'] = []
+  const seenErp = new Set<string>()
   const seenSelf = new Set<string>()
   let dupSelfCount = 0
+  let dupErpCount = 0
+  let selfCodeCount = 0
   const warnings: string[] = []
 
   for (let ri = PRODUCT_INFO.dataStart; ri < rows.length; ri++) {
     const row = rows[ri]
     if (!Array.isArray(row)) continue
-    const selfCode = norm(row[selfCodeIdx])
     const erpCode = norm(row[erpCodeIdx])
-    if (selfCode === '' || erpCode === '') continue // 자체코드/ERP코드 둘 다 있어야
-    if (seenSelf.has(selfCode)) {
-      dupSelfCount++
-      pushSample(
-        warnings,
-        '[자체코드 중복] ',
-        `${selfCode} — 첫 등장만 사용`,
-        5,
-      )
+    if (erpCode === '') continue
+    if (seenErp.has(erpCode)) {
+      dupErpCount++
+      pushSample(warnings, '[ERP 코드 중복] ', `${erpCode} — 첫 등장만 사용`, 5)
       continue
     }
-    seenSelf.add(selfCode)
+    seenErp.add(erpCode)
+    const selfCode = norm(row[selfCodeIdx]) || null
+    if (selfCode) {
+      selfCodeCount++
+      // 같은 자체코드에 (G)/[B2B] 변형 ERP 코드가 붙는다. 행은 모두 적재하고,
+      // 자체코드 조회는 파일 순서상 첫 행을 쓴다(gen/actions.ts).
+      if (seenSelf.has(selfCode)) dupSelfCount++
+      seenSelf.add(selfCode)
+    }
     erpRows.push({ selfCode, erpCode, erpName: norm(row[erpNameIdx]) })
   }
 
   return {
     erpRows,
-    stats: { erpCount: erpRows.length, dupSelfCount },
+    stats: { erpCount: erpRows.length, selfCodeCount, dupSelfCount, dupErpCount },
     warnings,
   }
 }

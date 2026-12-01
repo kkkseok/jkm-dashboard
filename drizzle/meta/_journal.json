@@ -92,6 +92,20 @@
       "when": 1796027165052,
       "tag": "0012_cal_amount_company_drop_default",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1796089461637,
+      "tag": "0013_group_brand",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1796090453505,
+      "tag": "0014_group_erp_common",
+      "breakpoints": true
     }
   ]
 }

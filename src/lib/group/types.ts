@@ -26,9 +26,9 @@ export type BundleItemInput = {
   quantity: number
 }
 
-/** group_erp_code 한 행. */
+/** group_erp_code 한 행 (공통 ERP 코드표). 키 = erpCode. 자체코드 미기입 상품(밸루어)은 selfCode null. */
 export type ErpCodeInput = {
-  selfCode: string
+  selfCode: string | null
   erpCode: string
   erpName: string
 }
@@ -78,12 +78,69 @@ export type ProductMasterParseResult = {
   warnings: string[]
 }
 
+/** 밸루어 마스터에서 헤더 이름으로 탐지한 레이아웃 (parse-velour.ts). 행 1-based, 컬럼 letter. */
+export type VelourMasterLayout = {
+  headerRow: number
+  cols: {
+    sabangnetCode: string
+    erpCode: string
+    productName: string
+    quantity: string
+    bundleFormula: string
+  }
+  /** 채널로 인식한 컬럼 letter (왼쪽 범위 + 오른쪽 `(NN%)` 컬럼). */
+  channelCols: string[]
+  channelNames: string[]
+}
+
+/**
+ * 밸루어 마스터 파싱 결과 — 마켓맵·묶음만 만든다(ERP 코드표는 공통 파일 product_info).
+ * 자체코드가 없어 ERP 코드를 selfCode 자리에 쓴다(단품 selfCode = 내품 componentSelfCode = ERP 코드).
+ * 그룹 생성 시 공통 ERP 코드표를 **ERP 코드로** 찾는다(brands.ts erpLookup). 묶음 마켓맵 selfCode 는
+ * CJ 표기를 따라 `★{ERP}_{ERP}…`.
+ */
+export type VelourMasterParseResult = {
+  layout: VelourMasterLayout
+  marketRows: MarketMapInput[]
+  bundleRows: BundleItemInput[]
+  /** 그룹 생성에 필요한 ERP 코드(단품 + 묶음 내품, 고유) — 업로드 미리보기에서 ERP 코드표 등록 여부 확인용. */
+  erpCodes: string[]
+  stats: {
+    /** 사방넷코드가 있는 상품 행 수. */
+    productCount: number
+    marketCount: number
+    dupMarketCount: number
+    /** Erpia 코드가 비었거나 코드 형식이 아니라 건너뛴 행 수(2611 기준 전부 단종). */
+    noErpCount: number
+    bundleCount: number
+    bundleItemCount: number
+    /** 수식 해석 실패 / 내품 ERP 없음 / 상품명 수량 개수 불일치로 분해 못한 묶음 수. */
+    bundleFailCount: number
+    /** 상품명에 수량 표기가 없어 내품을 각 1개로 본 묶음 수(예: `3종(샴푸+트리트먼트+바디워시)`). */
+    bundleQtyDefaultCount: number
+  }
+  warnings: string[]
+}
+
+/** 상품 마스터가 쓰는 코드가 공통 ERP 코드표에 등록돼 있는지 (업로드 미리보기용, actions.checkErpCoverage). */
+export type ErpCoverage = {
+  /** 확인한 코드 수(고유). */
+  checked: number
+  /** ERP 코드표에 없는 코드 수 — 그룹 생성 시 "ERP 코드 없음" 미매핑이 된다. */
+  missing: number
+  missingSample: string[]
+}
+
 export type ProductInfoParseResult = {
   erpRows: ErpCodeInput[]
   stats: {
     erpCount: number
-    /** 자체코드 중복으로 스킵된 수(첫 등장 채택). */
+    /** 자체코드가 기입된 행 수 (나머지는 자체코드 미기입 — 밸루어 등, ERP 코드로만 찾는다). */
+    selfCodeCount: number
+    /** 같은 자체코드가 여러 ERP 코드에 붙은 수 — 자체코드 조회는 첫 행을 쓴다. */
     dupSelfCount: number
+    /** ERP 코드 중복으로 스킵된 수(첫 등장 채택). */
+    dupErpCount: number
   }
   warnings: string[]
 }

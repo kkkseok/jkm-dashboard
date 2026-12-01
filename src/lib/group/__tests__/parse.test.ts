@@ -16,7 +16,7 @@
 import { describe, expect, it } from 'vitest'
 import * as XLSX from 'xlsx'
 import { colToIdx } from '@/lib/minus/parse'
-import { parseProductMasterRaw } from '../parse'
+import { parseProductInfo, parseProductMasterRaw } from '../parse'
 
 type Cell = string | number | null
 
@@ -229,6 +229,34 @@ describe.each([
   })
 })
 
+describe('parseProductMasterRaw — 한 셀에 마켓코드 여러 개 (2026-12)', () => {
+  it('줄바꿈으로 이어 적은 코드는 각각 적재하고, 괄호 메모·상태 텍스트는 제외한다', async () => {
+    const L = NEW
+    const aoa: Cell[][] = []
+    for (let i = 0; i < L.headerRow; i++) aoa.push(makeRow(L, {}))
+    aoa.push(headerRow(L))
+    aoa.push(
+      makeRow(L, {
+        [L.sabangnetCode]: '1001',
+        E: 'LO2514729941\r\nLO2575819608', // 예전엔 둘 다 탈락
+        F: '51169321 (5745893)',
+        G: '등록안함',
+        [L.productName]: '내품A',
+        [L.selfCode]: 'A1',
+        [L.type]: '단품',
+        [L.quantity]: 1,
+      }),
+    )
+    const res = await parseProductMasterRaw(buildMasterBuffer(L, aoa, {}))
+    expect(res.marketRows.map((r) => r.marketCode)).toEqual([
+      'LO2514729941',
+      'LO2575819608',
+      '51169321',
+    ])
+    expect(res.marketRows.every((r) => r.sabangnetCode === '1001' && r.selfCode === 'A1')).toBe(true)
+  })
+})
+
 describe('parseProductMasterRaw — 헤더 탐지 실패', () => {
   /** 헤더 행만 있는 시트 버퍼. override 로 특정 letter 의 헤더를 바꾼다. */
   function headerOnly(override: Record<string, Cell>): ArrayBuffer {
@@ -265,5 +293,34 @@ describe('parseProductMasterRaw — 헤더 탐지 실패', () => {
         headerOnly({ [NEW.sabangnetCode]: '사방넷코드', [NEW.type]: '상품 구분' }),
       ),
     ).resolves.toBeTruthy()
+  })
+})
+
+describe('parseProductInfo — 공통 ERP 코드표 (2026-12)', () => {
+  function infoBuffer(rows: Cell[][]): ArrayBuffer {
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([['상품코드(수정불가)', '상품명(수정불가)', '자체코드'], ...rows]),
+      'Sheet',
+    )
+    return XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
+  }
+
+  it('자체코드 없는 행(밸루어)도 ERP 코드로 적재하고, 자체코드 중복 행도 남긴다', async () => {
+    const res = await parseProductInfo(
+      infoBuffer([
+        [9809258000134, '(G)-[피죤]-블루비앙카', '1011112019'],
+        [9809258019973, '(M)-[밸루어]-허브나드-샴푸', null], // 자체코드 미기입 — 예전엔 버려졌다
+        [9809258000999, '[B2B]-[피죤]-블루비앙카', '1011112019'], // 같은 자체코드의 변형
+        [9809258000134, '중복', '9999'],
+      ]),
+    )
+    expect(res.erpRows).toEqual([
+      { erpCode: '9809258000134', erpName: '(G)-[피죤]-블루비앙카', selfCode: '1011112019' },
+      { erpCode: '9809258019973', erpName: '(M)-[밸루어]-허브나드-샴푸', selfCode: null },
+      { erpCode: '9809258000999', erpName: '[B2B]-[피죤]-블루비앙카', selfCode: '1011112019' },
+    ])
+    expect(res.stats).toEqual({ erpCount: 3, selfCodeCount: 2, dupSelfCount: 1, dupErpCount: 1 })
   })
 })
