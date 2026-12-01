@@ -3,6 +3,7 @@ import {
   boolean,
   index,
   integer,
+  jsonb,
   pgTable,
   text,
   timestamp,
@@ -148,6 +149,37 @@ export const groupErpCode = pgTable(
   (t) => [
     uniqueIndex('group_erp_code_erp_code_uniq').on(t.erpCode),
     index('group_erp_code_self_code_idx').on(t.selfCode),
+  ],
+)
+
+/**
+ * group_upload_stage — 그룹 매핑 소스 업로드 임시 보관 (2026-12 점검 4번).
+ *
+ * 예전엔 "실제 테이블을 먼저 비우고 청크로 나눠 넣기"라, 중간에 끊기면(창 닫기·네트워크) 그 브랜드나
+ * ERP 코드표가 반쯤 빈 채로 남았다. 이제 청크는 여기에만 쌓고(jsonb 배열 그대로), 마지막에 한 번의
+ * 트랜잭션으로 실제 테이블을 바꿔 끼운다(src/lib/group/actions.ts commitGroup*Upload). 끊기면 실제
+ * 테이블은 그대로이고 이 표에 남은 찌꺼기는 다음 확정 때 하루 지난 것부터 지운다.
+ *
+ *   uploadId ← 업로드 한 번마다 클라이언트가 만든 UUID
+ *   kind     ← 'market' | 'bundle' | 'erp'
+ *   seq      ← 청크 순서(0-based) — 확정 때 파일 순서대로 넣기 위해(ERP 자체코드 조회는 id 최소 행을 쓴다)
+ *   rows     ← 그 청크의 행 배열(MarketMapInput / BundleItemInput / ErpCodeInput)
+ */
+export const groupUploadStage = pgTable(
+  'group_upload_stage',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    uploadId: text('upload_id').notNull(),
+    kind: text('kind').notNull(),
+    seq: integer('seq').notNull(),
+    rows: jsonb('rows').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('group_upload_stage_upload_kind_seq_uniq').on(t.uploadId, t.kind, t.seq),
+    index('group_upload_stage_created_at_idx').on(t.createdAt),
   ],
 )
 

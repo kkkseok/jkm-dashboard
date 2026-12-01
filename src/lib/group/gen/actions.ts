@@ -8,21 +8,9 @@ import {
 } from '@/db/schema'
 import { asc, and, inArray } from 'drizzle-orm'
 import { type Company, companySchema } from '@/lib/company'
-import {
-  groupBrandErpLookup,
-  groupBrandLabel,
-  groupBrandsOf,
-  isGroupBrand,
-} from '../brands'
-import { buildGroupName, type GroupNameItem } from './name'
-import type {
-  NoMappingLine,
-  OutputRow,
-  ResolveResult,
-  UnmappedLine,
-} from './types'
-
-type ErpRow = { selfCode: string | null; erpCode: string; erpName: string }
+import { groupBrandsOf } from '../brands'
+import { assembleGroupUpload, bundleKey, erpLookupOf, type BundleComp, type ErpRow } from './resolve'
+import type { NoMappingLine, ResolveResult } from './types'
 
 /**
  * no_mapping 주문 목록 → group_upload 출력 행 + 미매핑 목록 해석.
@@ -96,11 +84,10 @@ export async function resolveGroupUpload(
 
   // 3) 복합 SKU 의 내품 벌크 조회 → (브랜드, 사방넷코드)별 순번 정렬.
   //    ★자체코드가 아니라 사방넷코드로 역참조해야 수량 변형(x3/x6/x12)이 보존된다.
-  const bundleKey = (brand: string, sabangnetCode: string) => `${brand}\u0000${sabangnetCode}`
   const compositeSabangnetCodes = [
     ...new Set(marketRows.filter((m) => m.isComposite).map((m) => m.sabangnetCode)),
   ]
-  const bundleByKey = new Map<string, { seq: number; componentSelfCode: string; quantity: number }[]>()
+  const bundleByKey = new Map<string, BundleComp[]>()
   if (compositeSabangnetCodes.length > 0) {
     const items = await db
       .select({
@@ -128,9 +115,8 @@ export async function resolveGroupUpload(
 
   // 4) 필요한 모든 키(단품 + 내품)를 ERP 코드표 조회 방식별로 모아 벌크 조회.
   const needed = { selfCode: new Set<string>(), erpCode: new Set<string>() }
-  const lookupOf = (brand: string) => (isGroupBrand(brand) ? groupBrandErpLookup(brand) : 'selfCode')
   for (const m of marketRows) {
-    const set = needed[lookupOf(m.brand)]
+    const set = needed[erpLookupOf(m.brand)]
     if (m.isComposite) {
       for (const c of bundleByKey.get(bundleKey(m.brand, m.sabangnetCode)) ?? []) set.add(c.componentSelfCode)
     } else if (m.selfCode) {
@@ -160,68 +146,13 @@ export async function resolveGroupUpload(
       .where(inArray(groupErpCode.erpCode, [...needed.erpCode]))
     for (const e of erps) erpByErp.set(e.erpCode, e)
   }
-  const findErp = (brand: string, key: string) =>
-    (lookupOf(brand) === 'erpCode' ? erpByErp : erpBySelf).get(key)
-  const keyLabel = (brand: string) => (lookupOf(brand) === 'erpCode' ? 'ERP 코드' : '자체코드')
-  const brandTag = (brand: string) => (isGroupBrand(brand) ? `[${groupBrandLabel(brand)}] ` : '')
-
-  // 5) 입력 순서대로 그룹 빌드
-  const rows: OutputRow[] = []
-  const unmapped: UnmappedLine[] = []
-  let groupNo = 0
-
-  for (const line of deduped) {
-    const m = marketByCode.get(line.marketCode)
-    if (!m || !m.selfCode) {
-      unmapped.push({ marketCode: line.marketCode, marketProductName: line.marketProductName, reason: '상품 마스터에 마켓코드 없음' })
-      continue
-    }
-    const tag = brandTag(m.brand)
-
-    // 내품 목록 구성 (단품=1개 / 묶음=내품들)
-    type Comp = { quantity: number; erp: ErpRow }
-    const comps: Comp[] = []
-    let failReason = ''
-
-    if (!m.isComposite) {
-      const e = findErp(m.brand, m.selfCode)
-      if (!e) failReason = `${tag}단품 ERP 코드 없음 (${keyLabel(m.brand)} ${m.selfCode})`
-      else comps.push({ quantity: m.quantity ?? 1, erp: e })
-    } else {
-      const items = bundleByKey.get(bundleKey(m.brand, m.sabangnetCode)) ?? []
-      if (items.length === 0) failReason = `${tag}묶음 구성 정보 없음 (사방넷코드 ${m.sabangnetCode}, 자체코드 ${m.selfCode})`
-      for (const c of items) {
-        const e = findErp(m.brand, c.componentSelfCode)
-        if (!e) { failReason = `${tag}묶음 내품 ERP 코드 없음 (${keyLabel(m.brand)} ${c.componentSelfCode})`; break }
-        comps.push({ quantity: c.quantity, erp: e })
-      }
-    }
-
-    if (failReason || comps.length === 0) {
-      unmapped.push({ marketCode: line.marketCode, marketProductName: line.marketProductName, reason: failReason || '구성 항목 없음' })
-      continue
-    }
-
-    groupNo++
-    const groupName = buildGroupName({
-      marketName: line.marketName,
-      marketCode: line.marketCode,
-      items: comps.map<GroupNameItem>((c) => ({ erpName: c.erp.erpName, quantity: c.quantity })),
-      brand: isGroupBrand(m.brand) ? m.brand : undefined,
-    })
-    comps.forEach((c, i) => {
-      rows.push({
-        groupNo,
-        groupName,
-        seq: i + 1,
-        erpCode: c.erp.erpCode,
-        erpName: c.erp.erpName,
-        quantity: c.quantity,
-        // M 자체코드 = ERP 코드표의 자체코드. CJ 는 마스터 자재코드와 같고, 밸루어는 미기입이라 빈칸.
-        selfCode: c.erp.selfCode ?? '',
-      })
-    })
-  }
+  // 5) 입력 순서대로 그룹 빌드 — 규칙은 resolve.ts(순수 함수, 테스트 있음).
+  const { rows, unmapped, groupCount } = assembleGroupUpload(deduped, {
+    marketByCode,
+    bundleByKey,
+    erpBySelf,
+    erpByErp,
+  })
 
   return {
     rows,
@@ -229,7 +160,7 @@ export async function resolveGroupUpload(
     stats: {
       inputCount,
       dupCount,
-      groupCount: groupNo,
+      groupCount,
       rowCount: rows.length,
       unmappedCount: unmapped.length,
     },

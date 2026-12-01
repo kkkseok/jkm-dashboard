@@ -113,6 +113,13 @@
       "when": 1796091236458,
       "tag": "0015_group_brand_drop_default",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1796109268800,
+      "tag": "0016_group_upload_stage",
+      "breakpoints": true
     }
   ]
 }

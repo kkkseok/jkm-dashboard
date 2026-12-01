@@ -1,8 +1,9 @@
 /**
  * 클라이언트 → Server Action 청크 업로드 헬퍼.
  *
- * 파싱 결과를 받아 "비우고 새로" 적재한다. 대량은 청크로 나눠 Server Action body 제한(1MB)을 회피.
- * UI 컴포넌트에서 호출하며, onProgress 로 진행률을 표시한다.
+ * 파싱 결과를 청크로 나눠 임시 보관(stageGroupChunk)한 뒤, 마지막에 한 번에 확정(commit)한다.
+ * 대량은 청크로 나눠 Server Action body 제한(1MB)을 회피. 확정 전에 끊기면 실제 데이터는 그대로다.
+ * UI 컴포넌트에서 호출하며, onProgress 로 진행률을 표시한다(확정 단계는 마지막 1건으로 친다).
  *   - 상품 마스터 원본: 브랜드별 (그 브랜드만 교체)
  *   - ERP 코드표: 공통 (전체 교체)
  */
@@ -11,11 +12,9 @@ import { groupBrandErpLookup, groupBrandLabel, type GroupBrand } from './brands'
 import {
   checkErpCoverage,
   findMarketConflicts,
-  insertGroupBundleChunk,
-  insertGroupErpChunk,
-  insertGroupMarketChunk,
-  resetGroupErp,
-  resetGroupMarketData,
+  commitGroupErpUpload,
+  commitGroupMarketUpload,
+  stageGroupChunk,
 } from './actions'
 import type {
   BundleItemInput,
@@ -70,19 +69,24 @@ export async function uploadProductMasterData(
   parsed: MasterData,
   onProgress?: (done: number, total: number) => void,
 ): Promise<void> {
-  const total = parsed.marketRows.length + parsed.bundleRows.length
+  const uploadId = crypto.randomUUID()
+  const total = parsed.marketRows.length + parsed.bundleRows.length + 1
   let done = 0
-  await resetGroupMarketData(brand)
-  for (const c of chunk(parsed.marketRows, CHUNK_SIZE)) {
-    await insertGroupMarketChunk(brand, c)
+  for (const [i, c] of chunk(parsed.marketRows, CHUNK_SIZE).entries()) {
+    await stageGroupChunk(uploadId, 'market', i, c)
     done += c.length
     onProgress?.(done, total)
   }
-  for (const c of chunk(parsed.bundleRows, CHUNK_SIZE)) {
-    await insertGroupBundleChunk(brand, c)
+  for (const [i, c] of chunk(parsed.bundleRows, CHUNK_SIZE).entries()) {
+    await stageGroupChunk(uploadId, 'bundle', i, c)
     done += c.length
     onProgress?.(done, total)
   }
+  await commitGroupMarketUpload(brand, uploadId, {
+    market: parsed.marketRows.length,
+    bundle: parsed.bundleRows.length,
+  })
+  onProgress?.(total, total)
 }
 
 /** ERP 코드표(공통) 적재 — group_erp_code 전체 교체. */
@@ -90,12 +94,14 @@ export async function uploadProductInfoData(
   parsed: ProductInfoParseResult,
   onProgress?: (done: number, total: number) => void,
 ): Promise<void> {
-  const total = parsed.erpRows.length
+  const uploadId = crypto.randomUUID()
+  const total = parsed.erpRows.length + 1
   let done = 0
-  await resetGroupErp()
-  for (const c of chunk(parsed.erpRows, CHUNK_SIZE)) {
-    await insertGroupErpChunk(c)
+  for (const [i, c] of chunk(parsed.erpRows, CHUNK_SIZE).entries()) {
+    await stageGroupChunk(uploadId, 'erp', i, c)
     done += c.length
     onProgress?.(done, total)
   }
+  await commitGroupErpUpload(uploadId, parsed.erpRows.length)
+  onProgress?.(total, total)
 }
