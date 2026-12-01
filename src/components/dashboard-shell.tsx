@@ -15,6 +15,7 @@ import {
 import { Sidebar } from "@/components/sidebar";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { CompanySwitcher } from "@/components/company-switcher";
+import { isCompanyScopedPath } from "@/lib/company";
 
 /** 라우트별 헤더 표기 제목. */
 const PAGE_TITLES: Record<string, string> = {
@@ -76,7 +77,8 @@ export function DashboardShell({
         </h1>
 
         <div className="ml-auto flex items-center gap-2">
-          <CompanySwitcher />
+          {/* 회사 전환은 회사별 페이지에서만 — 공용 페이지에선 바꿔도 데이터가 그대로라 숨긴다 */}
+          {isCompanyScopedPath(pathname) && <CompanySwitcher />}
           <ThemeToggle />
         </div>
       </header>
