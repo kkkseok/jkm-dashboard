@@ -32,8 +32,13 @@ type WithCoverage<T> = T & { coverage: ErpCoverage }
 /**
  * 그룹 매핑 소스 화면.
  *
- * 왼쪽: 상품 마스터 원본 — 선택 회사의 브랜드 탭 → 그 브랜드 파서/업로드 카드. 업로드는 그 브랜드만 교체.
- * 오른쪽: ERP 코드표 — 전 브랜드 공통 카드 하나.
+ * 좌우 배치(2026-12 사용자 요청) — 왼쪽: ERP 코드표(전 브랜드 공통, 전체 교체) / 오른쪽: 상품 마스터
+ * 원본(선택 회사의 브랜드 탭 → 그 브랜드 파서/업로드 카드, 그 브랜드만 교체). ERP 코드표가 앞인 건 작업
+ * 순서와 같아서다 — 먼저 올려야 마스터 미리보기의 ERP 코드표 대조가 맞게 나온다.
+ * 위아래 정렬: 브랜드 탭을 섹션 제목 줄 오른쪽에 둬 양쪽 제목 줄 높이를 같게 하고(카드 윗변 정렬),
+ * 두 열을 grid stretch + flex 로 같은 높이로 늘려 카드 아랫변도 맞춘다.
+ * 카드 설명은 두지 않는다 — 조회 키·교체 범위 같은 내부 설명은 사용자가 판단할 내용이 아니고,
+ * 파일명도 임의로 정한 이름이라 안내하지 않는다(2026-12 사용자 요청).
  * 마스터 미리보기는 DB 와 대조해 (1) 다른 브랜드와 마켓코드가 겹치면 막고 (2) 공통 ERP 코드표에
  * 없는 코드 수를 보여준다(그룹 생성 시 미매핑이 될 것들 — ERP 코드표를 먼저 갱신할지 판단 근거).
  */
@@ -49,62 +54,67 @@ export function GroupSourcesClient({
   const refresh = () => router.refresh()
 
   return (
-    <div className="space-y-6">
-      <p className="text-sm text-muted-foreground">
-        상품 마스터 원본은 <span className="font-medium text-foreground">브랜드별</span>로, ERP
-        코드표는 <span className="font-medium text-foreground">전 브랜드 공통</span>으로 관리합니다.
-        각 업로드는 해당 범위의 데이터만 교체합니다.
-      </p>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="space-y-3">
-          <SectionTitle
-            title="상품 마스터 원본"
-            hint={`브랜드별 · ${companyLabel(company)}`}
-          />
-          {brands.length === 0 ? (
-            <Alert>
-              <AlertTitle>등록된 브랜드가 없습니다</AlertTitle>
-              <AlertDescription>
-                {companyLabel(company)}에는 아직 그룹 매핑 브랜드가 없습니다. 헤더에서 다른 회사를
-                선택하세요.
-              </AlertDescription>
-            </Alert>
-          ) : (
-            <Tabs defaultValue={brands[0].key}>
-              <TabsList>
-                {brands.map((b) => (
-                  <TabsTrigger key={b.key} value={b.key} className="gap-2 px-3">
-                    {b.label}
-                    <Badge variant="secondary" className="tabular-nums">
-                      {fmt(status.brands[b.key].marketCount)}
-                    </Badge>
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-              {brands.map((b) => (
-                <TabsContent key={b.key} value={b.key}>
-                  <BrandMasterCard brand={b.key} status={status} onDone={refresh} />
-                </TabsContent>
-              ))}
-            </Tabs>
-          )}
-        </section>
-
-        <section className="space-y-3">
-          <SectionTitle title="ERP 코드표" hint="전 브랜드 공통" />
+    <div className="grid gap-6 lg:grid-cols-2">
+      <section className="flex flex-col gap-3">
+        <SectionTitle title="ERP 코드표" hint="전 브랜드 공통" />
+        {/* grid 셀은 가로·세로로 늘어나 카드가 열 폭·높이를 채운다(flex 행이면 내용 폭으로 줄어든다). */}
+        <div className="grid flex-1">
           <ErpCodeCard status={status} onDone={refresh} />
+        </div>
+      </section>
+
+      {brands.length === 0 ? (
+        <section className="flex flex-col gap-3">
+          <SectionTitle title="상품 마스터 원본" hint={`브랜드별 · ${companyLabel(company)}`} />
+          <Alert>
+            <AlertTitle>등록된 브랜드가 없습니다</AlertTitle>
+            <AlertDescription>
+              {companyLabel(company)}에는 아직 그룹 매핑 브랜드가 없습니다. 헤더에서 다른 회사를
+              선택하세요.
+            </AlertDescription>
+          </Alert>
         </section>
-      </div>
+      ) : (
+        // Tabs 루트가 곧 섹션 — 탭 목록은 제목 줄 오른쪽, 패널은 남은 높이를 채운다.
+        <Tabs defaultValue={brands[0].key} className="flex flex-col gap-3">
+          <SectionTitle title="상품 마스터 원본" hint={`브랜드별 · ${companyLabel(company)}`}>
+            <TabsList>
+              {brands.map((b) => (
+                <TabsTrigger key={b.key} value={b.key} className="gap-2 px-3">
+                  {b.label}
+                  <Badge variant="secondary" className="tabular-nums">
+                    {fmt(status.brands[b.key].marketCount)}
+                  </Badge>
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </SectionTitle>
+          {brands.map((b) => (
+            <TabsContent key={b.key} value={b.key} className="grid">
+              <BrandMasterCard brand={b.key} status={status} onDone={refresh} />
+            </TabsContent>
+          ))}
+        </Tabs>
+      )}
     </div>
   )
 }
 
-function SectionTitle({ title, hint }: { title: string; hint: string }) {
+/** 섹션 제목 줄 — 양쪽 열이 같은 높이(h-8)라 카드 윗변이 맞는다. children 은 오른쪽 끝(브랜드 탭). */
+function SectionTitle({
+  title,
+  hint,
+  children,
+}: {
+  title: string
+  hint: string
+  children?: React.ReactNode
+}) {
   return (
-    <div className="flex h-8 items-baseline gap-2">
+    <div className="flex h-8 items-center gap-2">
       <h2 className="text-base font-semibold">{title}</h2>
       <span className="text-xs text-muted-foreground">{hint}</span>
+      {children && <div className="ml-auto">{children}</div>}
     </div>
   )
 }
@@ -139,7 +149,6 @@ function BrandMasterCard({
   return brand === "cj" ? (
     <UploadCard<WithCoverage<ProductMasterParseResult>>
       title="CJ제일제당 상품 마스터"
-      description="product_master_*.xlsx. 마켓코드 → 자체코드·상품명·구성수량과 묶음 구성(최신 월 매입가 수식)을 갱신합니다. CJ제일제당 데이터만 교체합니다."
       lastCount={s.marketCount}
       lastUpdatedAt={s.updatedAt}
       parse={async (file) => {
@@ -178,7 +187,6 @@ function BrandMasterCard({
   ) : (
     <UploadCard<WithCoverage<VelourMasterParseResult>>
       title="밸루어 상품 마스터"
-      description="밸루어_product_master_*.xlsx (메인리스트 시트). 마켓코드 → ERP 코드·상품명·구성수량과 묶음 구성을 갱신합니다. 묶음 수량은 상품명의 x숫자개 기준. 밸루어 데이터만 교체합니다."
       lastCount={s.marketCount}
       lastUpdatedAt={s.updatedAt}
       parse={async (file) => {
@@ -219,7 +227,6 @@ function ErpCodeCard({ status, onDone }: { status: GroupSourceStatus; onDone: ()
   return (
     <UploadCard<ProductInfoParseResult>
       title="ERP 코드표"
-      description="product_info.xlsx (ERPia 상품코드·상품명·자체코드). 모든 브랜드가 같이 씁니다 — CJ제일제당은 자체코드로, 밸루어는 ERP 코드로 찾습니다. 전체를 교체합니다."
       lastCount={status.erp.count}
       lastUpdatedAt={status.erp.updatedAt}
       parse={parseProductInfo}

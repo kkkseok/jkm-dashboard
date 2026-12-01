@@ -32,7 +32,8 @@ type Phase = "idle" | "parsing" | "preview" | "uploading" | "done" | "error"
 
 export type UploadCardProps<T> = {
   title: string
-  description: string
+  /** 생략하면 설명 줄을 그리지 않는다(그룹 매핑 소스 — 파일명·내부 설명 불필요, 2026-12). */
+  description?: string
   lastCount: number
   lastUpdatedAt: string | null
   parse: (file: File) => Promise<T>
@@ -121,7 +122,7 @@ export function UploadCard<T>({
     <Card className="h-full">
       <CardHeader>
         <CardTitle>{title}</CardTitle>
-        <CardDescription className="min-h-10">{description}</CardDescription>
+        {description && <CardDescription className="min-h-10">{description}</CardDescription>}
       </CardHeader>
 
       <CardContent className="flex-1 space-y-3">
