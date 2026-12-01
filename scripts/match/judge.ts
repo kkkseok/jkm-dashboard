@@ -149,24 +149,35 @@ async function thumbBlock(url: string, referer?: string): Promise<{ block: Image
 }
 
 /**
- * 상세 이미지들을 폭 DETAIL_WIDTH 로 세로로 이어 붙이고 DETAIL_SEGMENT 높이로 자른다. 깨진 이미지는 건너뛴다.
+ * 상세 이미지들을 폭 DETAIL_WIDTH 로 세로로 이어 붙이고 DETAIL_SEGMENT 높이로 자른다.
  * parts = 각 원본 이미지가 띠의 어디에 놓였는지 — AI 가 지목한 구간 번호를 원본 위치로 되돌리는 데 쓴다.
+ *
+ * 수집 때 없던 이미지(hash = null, 404 로 깨진 이미지)만 건너뛴다. 수집 때는 받았는데 지금 못 받으면
+ * 빠진 채로 판정하면 "그 구간이 없다"고 거짓 '다름'이 나오므로 오류로 올려 판정 실패로 돌린다
+ * (다음 실행이 다시 판정한다 — 2026-12 점검, 수집 단계의 2026-11-30 수정과 같은 원칙).
  */
 export async function detailBlocks(
-  urls: string[],
+  images: { url: string; hash: string | null }[],
   referer?: string,
 ): Promise<{ blocks: ImageBlock[]; parts: StripPart[]; gray: Gray; strip: Buffer | null }> {
   const loaded: { url: string; data: Buffer; h: number }[] = []
-  for (const url of urls) {
+  for (const { url, hash } of images) {
+    if (hash === null) continue // 수집 때부터 깨진 이미지 — 해시에 missing 으로 이미 반영됨
+    let raw: Buffer
     try {
-      const { data, info } = await sharp(await download(url, referer))
+      raw = await download(url, referer)
+    } catch (e) {
+      throw new Error(`상세 이미지 다시 받기 실패: ${e instanceof Error ? e.message : String(e)} · ${url}`)
+    }
+    try {
+      const { data, info } = await sharp(raw)
         .flatten({ background: '#fff' })
         .resize({ width: DETAIL_WIDTH })
         .png()
         .toBuffer({ resolveWithObject: true })
       loaded.push({ url, data, h: info.height })
     } catch {
-      // 다운로드·디코드 실패한 이미지는 비교에서 빠진다(해시에는 missing 으로 이미 반영됨).
+      // 받았지만 그림으로 읽을 수 없는 파일 — 사람이 봐도 깨져 보이는 이미지라 비교에서 뺀다.
     }
   }
   let y = 0
@@ -230,8 +241,8 @@ export async function buildContent(
   const [cjT, gsT, cjD, gsD] = await Promise.all([
     thumbBlock(input.cjThumbUrl),
     thumbBlock(input.gsThumbUrl, input.gsPageUrl),
-    detailBlocks(input.cjDetail.map((d) => d.url)),
-    detailBlocks(input.gsDetail.map((d) => d.url), input.gsPageUrl),
+    detailBlocks(input.cjDetail),
+    detailBlocks(input.gsDetail, input.gsPageUrl),
   ])
   const [cjThumb, gsThumb, cjDetail, gsDetail] = [cjT.block, gsT.block, cjD.blocks, gsD.blocks]
   // 정렬 선별(MATCH_ALIGN=on): 양쪽 다 상세가 있고, 서로 어느 정도 겹칠 때만.
@@ -344,6 +355,9 @@ function runClaude(
     child.stdout.on('data', (d) => (stdout += d))
     child.stderr.on('data', (d) => (stderr += d))
     child.on('error', reject)
+    // claude 가 입력을 다 읽기 전에 끝나면(설정·인자 오류) stdin 쓰기가 EPIPE 로 실패한다. 받지 않으면
+    // 처리되지 않은 예외로 프로세스가 죽어 match_run 이 "실행 중"으로 남으므로 판정 실패로 돌린다.
+    child.stdin.on('error', (e) => reject(new Error(`claude 입력 전달 실패: ${e.message} ${stderr.slice(0, 300)}`)))
     child.on('close', (code) => {
       const result = stdout
         .split('\n')

@@ -33,6 +33,14 @@ export const CJ_URL_RE = /^https?:\/\/(www\.)?cjthemarket\.com\/.+[?&]prdCd=\w+/
 /** GS샵 상품 URL — prdid 쿼리 필수. */
 export const GS_URL_RE = /^https?:\/\/(www\.)?gsshop\.com\/.+[?&]prdid=\d+/i
 
+/**
+ * GS 주소를 표준 형태(https://www.gsshop.com/…)로 맞춘다(2026-12 점검). 배치는 이 형태만 서울 중계로
+ * 보내고 중계도 이 형태만 허용해서, `http://`·`www` 없는 주소는 해외(Actions)에서 직접 받다가 실패했다.
+ * 앞부분만 바꾸고 경로·쿼리는 그대로 둔다.
+ */
+export const normalizeGsUrl = (url: string): string =>
+  url.replace(/^https?:\/\/(www\.)?gsshop\.com\//i, 'https://www.gsshop.com/')
+
 /** CJ더마켓 URL 의 상품번호(prdCd). 없으면 null. */
 export const cjProductId = (url: string): string | null => url.match(/[?&]prdCd=(\w+)/i)?.[1] ?? null
 /** GS샵 URL 의 상품번호(prdid). 없으면 null. */

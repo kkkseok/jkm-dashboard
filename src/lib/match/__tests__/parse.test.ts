@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest'
 import * as XLSX from 'xlsx'
 import { parseMatchSourceBuffer } from '../parse'
-import { cjProductId, gsProductId, sameProductUrls } from '../mapping'
+import { cjProductId, gsProductId, normalizeGsUrl, sameProductUrls } from '../mapping'
 
 type Cell = string | number | null
 
@@ -94,6 +94,20 @@ describe('parseMatchSourceBuffer', () => {
     expect(r.rows.map((x) => x.productName)).toEqual(['정상'])
     expect(r.stats).toEqual({ validCount: 1, dupCount: 1, invalidCount: 3 })
     expect(r.warnings).toHaveLength(4)
+  })
+
+  it('GS 주소는 http·www 없는 표기도 표준 형태(https://www.gsshop.com/)로 맞춰 저장한다', () => {
+    const buf = toBuffer([
+      ['자재코드', '자재명', 'GS', '본사'],
+      ['A1', '상품1', 'http://gsshop.com/prd/prd.gs?prdid=11', CJ(1)],
+      ['A2', '상품2', 'https://GSSHOP.com/prd/prd.gs?prdid=12', CJ(2)],
+      ['A3', '상품3', 'http://www.gsshop.com/prd/prd.gs?prdid=13', CJ(3)],
+      ['A4', '상품4', GS(14), CJ(4)],
+    ])
+    expect(parseMatchSourceBuffer(buf).rows.map((r) => r.gsUrl)).toEqual([GS(11), GS(12), GS(13), GS(14)])
+    // 경로·쿼리는 그대로, GS 가 아닌 주소는 건드리지 않는다
+    expect(normalizeGsUrl('https://www.gsshop.com/prd/prd.gs?prdid=1&lseq=9')).toBe('https://www.gsshop.com/prd/prd.gs?prdid=1&lseq=9')
+    expect(normalizeGsUrl('https://notgsshop.com/x')).toBe('https://notgsshop.com/x')
   })
 
   it('필수 헤더가 없으면 에러로 막는다', () => {

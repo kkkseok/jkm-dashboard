@@ -3,7 +3,7 @@
 import { db } from '@/db/client'
 import { matchPair, matchStatusLog } from '@/db/schema'
 import { eq, inArray } from 'drizzle-orm'
-import { CJ_URL_RE, GS_URL_RE, sameProductUrls } from './mapping'
+import { CJ_URL_RE, GS_URL_RE, normalizeGsUrl, sameProductUrls } from './mapping'
 import {
   type MatchPairInput,
   type MatchUploadDiff,
@@ -23,6 +23,10 @@ import {
 
 /** 한 번에 받을 최대 행 수 — body 제한·실수 업로드 방지. */
 const MAX_ROWS = 3000
+
+/** GS 주소 표준화 — 클라이언트 파서도 하지만 서버에서 한 번 더(다른 경로로 들어온 값 대비). */
+const normalizeRows = (rows: MatchPairInput[]): MatchPairInput[] =>
+  rows.map((r) => ({ ...r, gsUrl: normalizeGsUrl(r.gsUrl) }))
 
 /** 클라이언트 파싱 결과를 서버에서 다시 검증한다. */
 function validate(rows: MatchPairInput[]): void {
@@ -78,7 +82,8 @@ function classify(rows: MatchPairInput[], existing: Map<string, Existing>): Clas
 }
 
 /** 업로드 미리보기 — DB 와 비교해 신규/URL 변경/상품명 변경/동일 건수. */
-export async function previewMatchUpload(rows: MatchPairInput[]): Promise<MatchUploadDiff> {
+export async function previewMatchUpload(input: MatchPairInput[]): Promise<MatchUploadDiff> {
+  const rows = normalizeRows(input)
   validate(rows)
   const c = classify(rows, await loadExisting(rows.map((r) => r.matCode)))
   return {
@@ -90,7 +95,8 @@ export async function previewMatchUpload(rows: MatchPairInput[]): Promise<MatchU
 }
 
 /** 업로드 반영 (누적 upsert). 한 트랜잭션. */
-export async function upsertMatchPairs(rows: MatchPairInput[]): Promise<MatchUploadResult> {
+export async function upsertMatchPairs(input: MatchPairInput[]): Promise<MatchUploadResult> {
+  const rows = normalizeRows(input)
   validate(rows)
   return db.transaction(async (tx) => {
     const c = classify(rows, await loadExisting(rows.map((r) => r.matCode)))

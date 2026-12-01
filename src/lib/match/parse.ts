@@ -10,6 +10,7 @@ import { decryptWorkbookBuffer } from '@/lib/minus/parse'
 import {
   CJ_URL_RE,
   GS_URL_RE,
+  normalizeGsUrl,
   MATCH_SOURCE,
   type MatchSourceHeaderKey,
 } from './mapping'
@@ -106,7 +107,7 @@ export function parseMatchSourceBuffer(buf: ArrayBuffer): MatchSourceParseResult
     const matCode = norm(row[idx.matCode])
     const productName = norm(row[idx.productName])
     const cjUrl = norm(row[idx.cjUrl])
-    const gsUrl = norm(row[idx.gsUrl])
+    const gsUrl = normalizeGsUrl(norm(row[idx.gsUrl]))
     if (!matCode && !productName && !cjUrl && !gsUrl) continue // 빈 행
 
     if (!matCode) {

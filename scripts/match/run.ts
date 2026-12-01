@@ -9,7 +9,7 @@
  * 설계: _workspace/01_design_image_match.md
  *
  * 실행: `pnpm tsx scripts/match/run.ts [--only 자재코드,…] [--full] [--no-judge] [--judge-model sonnet] [--judge-limit 30]`
- *   --only         지정한 자재코드만 처리 (공통 이미지는 DB 에 저장된 목록을 사용)
+ *   --only         지정한 자재코드만 처리 (공통 이미지는 DB 에 저장된 목록을 사용 — 일부만 보고 다시 계산하지 않는다)
  *   --full         상세 이미지 URL 캐시를 쓰지 않고 전부 다시 내려받는다
  *   --no-judge     수집·게이트만 (판정 필요 쌍은 다음 실행으로 미룸)
  *   --judge-model  판정 모델 (기본 MATCH_JUDGE_MODEL 또는 sonnet)
@@ -18,6 +18,12 @@
  *           판정 인증은 Claude Code 구독(로컬 로그인 / Actions 는 CLAUDE_CODE_OAUTH_TOKEN)
  *
  * 로그는 GitHub Actions(공개 저장소)에서 공개되므로 자재코드·건수만 찍는다.
+ *
+ * 동시 실행 방지(2026-12 점검): 시작할 때 DB advisory lock 을 잡는다. 로컬 실행과 예약 실행이 겹치면
+ * 나중 것은 바로 끝낸다(Actions 끼리는 워크플로 concurrency 가 막는다).
+ * 실행 중 변경 보호: 판정에는 시간이 걸려, 그 사이 담당자가 상태를 바꾸거나(처리 완료·확정) 업로드로 주소가
+ * 바뀌거나 쌍이 삭제될 수 있다. 기록 직전에 쌍을 다시 읽어(FOR UPDATE) 바뀌었으면 상태는 건드리지 않고
+ * 수집·판정 기록만 남기고, 삭제됐으면 건너뛴다.
  */
 import { config } from 'dotenv'
 config({ path: '.env.local' })
@@ -132,18 +138,35 @@ const GS_PROXY = process.env.MATCH_GS_PROXY_URL
 const GS_PAGE_RE = /^https:\/\/www\.gsshop\.com\//
 
 async function getText(url: string, referer?: string): Promise<string> {
-  if (GS_PROXY && GS_PAGE_RE.test(url)) {
-    const q = new URLSearchParams({ url, ...(referer ? { referer } : {}) })
-    const res = await limit(() =>
-      fetch(`${GS_PROXY}?${q}`, {
-        headers: { 'x-match-proxy-key': process.env.MATCH_PROXY_KEY ?? '' },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      }),
-    )
-    if (!res.ok) throw new Error(`GS 중계 HTTP ${res.status} (${res.headers.get('x-proxy-region') ?? '-'})`)
-    return res.text()
-  }
+  if (GS_PROXY && GS_PAGE_RE.test(url)) return getViaProxy(url, referer)
   return (await request(url, referer)).text()
+}
+
+/**
+ * 서울 중계로 GS 페이지 받기. 직접 받기(request)처럼 일시 오류(5xx·시간 초과·연결 끊김)는 RETRIES 번 다시 시도한다
+ * (2026-12 점검 — 예전엔 중계 오류 한 번에 그 쌍이 다음 날까지 '수집 실패'였다). 키 없음(403)·허용 안 된 주소(400)
+ * 같은 4xx 는 다시 해도 같으니 바로 실패로 올린다.
+ */
+async function getViaProxy(url: string, referer?: string): Promise<string> {
+  const q = new URLSearchParams({ url, ...(referer ? { referer } : {}) })
+  let lastErr: unknown
+  for (let attempt = 0; attempt <= RETRIES; attempt++) {
+    try {
+      const res = await limit(() =>
+        fetch(`${GS_PROXY}?${q}`, {
+          headers: { 'x-match-proxy-key': process.env.MATCH_PROXY_KEY ?? '' },
+          signal: AbortSignal.timeout(TIMEOUT_MS),
+        }),
+      )
+      if (res.ok) return await res.text()
+      lastErr = new Error(`GS 중계 HTTP ${res.status} (${res.headers.get('x-proxy-region') ?? '-'})`)
+      if (res.status < 500) break
+    } catch (e) {
+      lastErr = e
+    }
+    if (attempt < RETRIES) await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)))
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(String(lastErr))
 }
 const getHash = async (url: string, referer?: string) =>
   sha256(new Uint8Array(await fetchImage(url, async () => Buffer.from(await (await request(url, referer)).arrayBuffer()))))
@@ -234,6 +257,15 @@ async function main() {
   const opts = parseArgs()
   const { only, full } = opts
 
+  // 다른 실행(로컬 ↔ 예약)과 겹치지 않게 — 잠금은 이 연결이 끊기면(프로세스 종료 포함) 풀린다.
+  const lockConn = await sql.reserve()
+  const [{ locked }] = await lockConn<{ locked: boolean }[]>`select pg_try_advisory_lock(hashtext('match_run')) as locked`
+  if (!locked) {
+    lockConn.release()
+    await sql.end()
+    throw new Error('다른 이미지 대조 실행이 진행 중입니다. 끝난 뒤 다시 실행하세요.')
+  }
+
   const pairs = await db
     .select()
     .from(matchPair)
@@ -251,32 +283,46 @@ async function main() {
       .where(eq(matchRun.id, run.id))
     throw e
   } finally {
+    await lockConn`select pg_advisory_unlock(hashtext('match_run'))`.catch(() => {})
+    lockConn.release()
     await sql.end()
   }
 }
 
 type Db = ReturnType<typeof drizzle<typeof schema>>
 type PairRow = typeof matchPair.$inferSelect
+type CheckRow = typeof matchCheck.$inferSelect
+
+/** 실행 중 쌍이 삭제돼 외래 키(23503)에 걸린 오류인지. drizzle 은 원래 오류를 cause 에 담는다. */
+function isPairGone(e: unknown): boolean {
+  const code = (x: unknown) => (x && typeof x === 'object' && 'code' in x ? (x as { code: unknown }).code : undefined)
+  return code(e) === '23503' || code((e as { cause?: unknown })?.cause) === '23503'
+}
 
 async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
   const run = { id: runId }
   const { full } = opts
 
-  // 쌍별 직전 정상 check(URL→해시 캐시) / 마지막 판정 check(baseline)
+  // 쌍별 직전 정상 check(URL→해시 캐시) / 마지막 판정 check(baseline).
+  // 쌍마다 최신 1건만 읽는다(DISTINCT ON) — 예전엔 이력 전체를 읽어 매일 커졌다(2026-12 점검, 결과 동일 확인).
   const pairIds = pairs.map((p) => p.id)
-  const prevChecks = pairIds.length
-    ? await db
-        .select()
-        .from(matchCheck)
-        .where(and(inArray(matchCheck.pairId, pairIds), eq(matchCheck.fetchOk, true)))
-        .orderBy(desc(matchCheck.createdAt))
-    : []
-  const lastOk = new Map<number, (typeof prevChecks)[number]>()
-  const lastJudged = new Map<number, (typeof prevChecks)[number]>()
-  for (const c of prevChecks) {
-    if (!lastOk.has(c.pairId)) lastOk.set(c.pairId, c)
-    if (c.judged && !lastJudged.has(c.pairId)) lastJudged.set(c.pairId, c)
-  }
+  const latestCheck = (judgedOnly: boolean) =>
+    db
+      .selectDistinctOn([matchCheck.pairId])
+      .from(matchCheck)
+      .where(
+        and(
+          inArray(matchCheck.pairId, pairIds),
+          eq(matchCheck.fetchOk, true),
+          judgedOnly ? eq(matchCheck.judged, true) : undefined,
+        ),
+      )
+      .orderBy(matchCheck.pairId, desc(matchCheck.createdAt), desc(matchCheck.id))
+  const [okRows, judgedRows]: CheckRow[][] = pairIds.length
+    ? await Promise.all([latestCheck(false), latestCheck(true)])
+    : [[], []]
+  const lastOk = new Map(okRows.map((c) => [c.pairId, c]))
+  const lastJudged = new Map(judgedRows.map((c) => [c.pairId, c]))
 
   // 1) 수집
   const results = new Map<number, Collected | Error>()
@@ -303,7 +349,8 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
   // 2) GS 공통 이미지 — 이번 수집이 충분하면 새로 계산해 저장, 아니면 DB 목록 사용
   const okResults = [...results.values()].filter((r): r is Collected => !(r instanceof Error))
   let common: Set<string>
-  if (okResults.length >= COMMON.minProducts) {
+  // --only 는 일부 상품만 보므로 다시 계산하지 않는다(몇 개 상품의 브랜드 배너가 "공통"으로 잡혀 전체가 재판정되던 문제).
+  if (!opts.only && okResults.length >= COMMON.minProducts) {
     const counted = findCommonHashes(
       okResults.map((r) => r.gsDetail.map((d) => d.hash)),
       COMMON,
@@ -320,7 +367,7 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
     console.log(`  공통 이미지 ${common.size}종 갱신 (GS ${okResults.length}개 기준)`)
   } else {
     common = new Set((await db.select({ hash: matchCommonImage.hash }).from(matchCommonImage)).map((r) => r.hash))
-    console.log(`  공통 이미지 ${common.size}종 (DB 목록 사용 — 수집 ${okResults.length}개 < ${COMMON.minProducts})`)
+    console.log(`  공통 이미지 ${common.size}종 (DB 목록 사용 — ${opts.only ? '--only 실행' : `수집 ${okResults.length}개 < ${COMMON.minProducts}`})`)
   }
 
   // 3) 게이트
@@ -336,9 +383,54 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
     keep: 0,
     unfixed: 0,
     changedSincePrev: 0,
+    keptByOthers: 0,
+    gone: 0,
   }
+  type StatusLog = { from: MatchStatus; to: MatchStatus; note: string }
+  const logRow = (pairId: number, l: StatusLog) => ({ pairId, fromStatus: l.from, toStatus: l.to, actor: 'batch', note: l.note.slice(0, 300) })
+  /** 상태가 그대로인 기록(판정 실패 등). 실행 중 쌍이 삭제됐으면 조용히 건너뛴다. */
   const logStatus = (pairId: number, from: MatchStatus, to: MatchStatus, note: string) =>
-    db.insert(matchStatusLog).values({ pairId, fromStatus: from, toStatus: to, actor: 'batch', note: note.slice(0, 300) })
+    db.insert(matchStatusLog).values(logRow(pairId, { from, to, note })).catch((e) => {
+      if (!isPairGone(e)) throw e
+    })
+
+  /**
+   * 쌍 1개 기록 — 수집·판정 check 를 남기고 상태를 바꾼다. 한 트랜잭션에서 쌍을 다시 읽어(FOR UPDATE)
+   *   - 삭제됐으면 아무것도 쓰지 않는다('gone').
+   *   - 실행 시작 후 상태·확인자 판정·주소가 바뀌었으면(담당자 조작·업로드) check 만 남기고 상태는 둔다('kept').
+   *   - 그대로면 상태 이력 + 상태 변경까지 쓴다('applied').
+   */
+  async function writePair(
+    p: PairRow,
+    check: typeof matchCheck.$inferInsert,
+    logs: StatusLog[],
+    update: Partial<typeof matchPair.$inferInsert>,
+  ): Promise<'gone' | 'kept' | 'applied'> {
+    return db.transaction(async (tx) => {
+      const [cur] = await tx
+        .select({ status: matchPair.status, humanDecidedAt: matchPair.humanDecidedAt, cjUrl: matchPair.cjUrl, gsUrl: matchPair.gsUrl })
+        .from(matchPair)
+        .where(eq(matchPair.id, p.id))
+        .for('update')
+      if (!cur) return 'gone'
+      await tx.insert(matchCheck).values(check)
+      const changed =
+        cur.status !== p.status ||
+        (cur.humanDecidedAt?.getTime() ?? null) !== (p.humanDecidedAt?.getTime() ?? null) ||
+        cur.cjUrl !== p.cjUrl ||
+        cur.gsUrl !== p.gsUrl
+      if (changed) {
+        await tx
+          .update(matchPair)
+          .set({ lastCheckedAt: update.lastCheckedAt, ...(check.fetchOk && { lastSuccessAt: update.lastCheckedAt }) })
+          .where(eq(matchPair.id, p.id))
+        return 'kept'
+      }
+      if (logs.length > 0) await tx.insert(matchStatusLog).values(logs.map((l) => logRow(p.id, l)))
+      await tx.update(matchPair).set(update).where(eq(matchPair.id, p.id))
+      return 'applied'
+    })
+  }
 
   type Entry = {
     p: PairRow
@@ -353,6 +445,8 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
     judge?: JudgeResult
     /** AI 에 넣을 수 없어 판정 보류로 돌린 쌍의 판정(JudgeSkipError). */
     skipped?: Verdict
+    /** 기록 때 함께 쓸 상태 이력(수집 회복·미반영 전환). */
+    logs: StatusLog[]
   }
   const entries: Entry[] = []
 
@@ -362,15 +456,18 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
 
     if (r instanceof Error) {
       tally.failed++
-      await db.insert(matchCheck).values({ pairId: p.id, runId: run.id, fetchOk: false, fetchError: r.message.slice(0, 500) })
-      if (status !== 'error') await logStatus(p.id, status, 'error', r.message)
-      await db
-        .update(matchPair)
-        .set({ status: 'error', statusChangedAt: status === 'error' ? p.statusChangedAt : now, lastCheckedAt: now, updatedAt: now })
-        .where(eq(matchPair.id, p.id))
-      console.log(`  ${p.matCode} 수집 실패: ${r.message.slice(0, 120)}`)
+      const w = await writePair(
+        p,
+        { pairId: p.id, runId: run.id, fetchOk: false, fetchError: r.message.slice(0, 500) },
+        status !== 'error' ? [{ from: status, to: 'error', note: r.message }] : [],
+        { status: 'error', statusChangedAt: status === 'error' ? p.statusChangedAt : now, lastCheckedAt: now, updatedAt: now },
+      )
+      const note = w === 'applied' ? '' : w === 'gone' ? ' (삭제된 쌍)' : ' (실행 중 바뀐 상태 유지)'
+      console.log(`  ${p.matCode} 수집 실패: ${r.message.slice(0, 120)}${note}`)
       continue
     }
+    /** 이 쌍의 상태 이력 — 기록(record) 때 상태가 그대로일 때만 함께 쓴다. */
+    const pendingLogs: StatusLog[] = []
     tally.fetched++
 
     // 수집 실패에서 회복 → 실패 직전 상태로 복원
@@ -382,7 +479,7 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
         .orderBy(desc(matchStatusLog.createdAt))
         .limit(1)
       const restored = log?.from && isStatus(log.from) && log.from !== 'error' ? log.from : 'new'
-      await logStatus(p.id, status, restored, '수집 회복')
+      pendingLogs.push({ from: status, to: restored, note: '수집 회복' })
       status = restored
     }
 
@@ -393,10 +490,20 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
       cjDetail: combineHashes(r.cjDetail.map((d) => d.hash)),
       gsDetail: combineHashes(gsDetail.filter((d) => !d.common).map((d) => d.hash)),
     }
-    const toSide = (c: (typeof prevChecks)[number] | undefined): SideHashes | null =>
-      c && c.cjThumbHash && c.gsThumbHash && c.cjDetailHash && c.gsDetailHash
-        ? { cjThumb: c.cjThumbHash, gsThumb: c.gsThumbHash, cjDetail: c.cjDetailHash, gsDetail: c.gsDetailHash }
+    // 기준의 GS 상세 해시는 저장된 이미지별 해시에서 "현재 공통 목록"으로 다시 계산한다 — 공통 목록이
+    // 바뀌었다는 이유만으로 해시가 달라져 재판정되지 않게(이미지 자체가 바뀐 경우만). 공통 목록이 같으면
+    // 저장값과 같다(2026-12 운영 데이터 456개 기준 전부 일치 확인). 이미지별 해시가 없는 옛 행은 저장값.
+    const gsDetailHashOf = (c: CheckRow): string | null => {
+      const imgs = c.gsDetail as DetailImage[] | null
+      if (!Array.isArray(imgs) || imgs.some((d) => d.hash === undefined)) return c.gsDetailHash
+      return combineHashes(imgs.filter((d) => !(d.hash && common.has(d.hash))).map((d) => d.hash))
+    }
+    const toSide = (c: CheckRow | undefined): SideHashes | null => {
+      const gsDetailHash = c ? gsDetailHashOf(c) : null
+      return c && c.cjThumbHash && c.gsThumbHash && c.cjDetailHash && gsDetailHash
+        ? { cjThumb: c.cjThumbHash, gsThumb: c.gsThumbHash, cjDetail: c.cjDetailHash, gsDetail: gsDetailHash }
         : null
+    }
 
     const prevSide = toSide(lastOk.get(p.id))
     if (prevSide && JSON.stringify(prevSide) !== JSON.stringify(current)) tally.changedSincePrev++
@@ -409,7 +516,7 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
     else if (decision.kind === 'keep') tally.keep++
     else {
       tally.unfixed++
-      await logStatus(p.id, status, 'unfixed', '처리 완료 후 변경 없음')
+      pendingLogs.push({ from: status, to: 'unfixed', note: '처리 완료 후 변경 없음' })
       status = 'unfixed'
     }
     entries.push({
@@ -421,6 +528,7 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
       decision,
       changes,
       prevVerdict: (baseline?.verdict as Verdict | null) ?? null,
+      logs: pendingLogs,
     })
     console.log(
       `  ${p.matCode} CJ 상세 ${r.cjDetail.length}장 · GS 상세 ${gsDetail.length}장(공통 ${gsDetail.filter((d) => d.common).length}) → ${decision.kind}${decision.kind === 'judge' ? `(${decision.reason})` : ''}`,
@@ -437,10 +545,11 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
     let status = e.status
     /** 판정 불가 결과를 상태에 반영했는지 (확인자 판정을 유지한 경우 false). */
     let skipApplied = false
+    const logs = [...e.logs]
     if (judge) {
       tally.judged++
       const next = statusAfterVerdict(status, judge.verdict)
-      if (next !== status) await logStatus(p.id, status, next, judge.verdict.summary)
+      if (next !== status) logs.push({ from: status, to: next, note: judge.verdict.summary })
       status = next
       for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += judge.usage[k]
     } else if (e.skipped) {
@@ -449,7 +558,7 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
       if (!p.humanDecidedAt || e.changes) {
         skipApplied = true
         const next = statusAfterVerdict(status, e.skipped)
-        if (next !== status) await logStatus(p.id, status, next, e.skipped.summary)
+        if (next !== status) logs.push({ from: status, to: next, note: e.skipped.summary })
         status = next
       }
     } else if (e.decision.kind === 'judge') {
@@ -457,7 +566,7 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
     }
     const verdict = judge?.verdict ?? e.skipped
 
-    await db.insert(matchCheck).values({
+    const w = await writePair(p, {
       pairId: p.id,
       runId: run.id,
       fetchOk: true,
@@ -481,10 +590,7 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
         apiEquivUsd: judge.usage.apiEquivUsd.toFixed(4),
         judgeMs: judge.usage.judgeMs,
       }),
-    })
-    await db
-      .update(matchPair)
-      .set({
+    }, logs, {
         status,
         statusChangedAt: p.status === status ? p.statusChangedAt : now,
         lastCheckedAt: now,
@@ -496,8 +602,14 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
           lastJudgedAt: now,
           ...(skipApplied && { diffSummary: e.skipped.summary, humanDecidedAt: null }),
         }),
-      })
-      .where(eq(matchPair.id, p.id))
+    })
+    if (w === 'kept') {
+      tally.keptByOthers++
+      console.log(`  ${p.matCode} 실행 중 담당자·업로드가 바꾼 상태 유지 (판정 기록만 남김)`)
+    } else if (w === 'gone') {
+      tally.gone++
+      console.log(`  ${p.matCode} 실행 중 삭제된 쌍 — 건너뜀`)
+    }
   }
   /** 진행 상황을 match_run 에 반영 — 화면이 판정 중에도 몇 쌍 끝났는지 볼 수 있게. */
   const pushProgress = () =>
@@ -591,7 +703,8 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
         console.log(`  ${e.p.matCode} 판정 실패: ${msg.slice(0, 160)}`)
         // 실패를 이력에 남긴다(상태는 그대로) — 화면에서 보이고, 다음 실행의 대기열 순서에 반영된다.
         await logStatus(e.p.id, e.status, e.status, `${JUDGE_FAIL_NOTE}: ${msg}`)
-        if (/limit|quota|rate|usage|credit|overloaded|auth/i.test(msg)) stopJudging = true
+        // 한도·인증 문제는 claude 호출 오류일 때만 본다(이미지 주소에 'rate' 같은 글자가 있어도 멈추지 않게).
+        if (msg.startsWith('claude') && /limit|quota|rate|usage|credit|overloaded|auth/i.test(msg)) stopJudging = true
       }
     }
   }
@@ -629,7 +742,7 @@ async function processRun(db: Db, runId: number, pairs: PairRow[], opts: Opts) {
     })
     .where(eq(matchRun.id, run.id))
   console.log(
-    `[run ${run.id}] 수집 ${tally.fetched} · 실패 ${tally.failed} · 직전 대비 변경 ${tally.changedSincePrev} · 판정 필요 ${tally.toJudge} → 판정 ${tally.judged} / 미룸 ${tally.deferred} (판정 실패 ${tally.judgeFailed} · 판정 불가 ${tally.skipped}) · 유지 ${tally.keep} · 미반영 전환 ${tally.unfixed}`,
+    `[run ${run.id}] 수집 ${tally.fetched} · 실패 ${tally.failed} · 직전 대비 변경 ${tally.changedSincePrev} · 판정 필요 ${tally.toJudge} → 판정 ${tally.judged} / 미룸 ${tally.deferred} (판정 실패 ${tally.judgeFailed} · 판정 불가 ${tally.skipped}) · 유지 ${tally.keep} · 미반영 전환 ${tally.unfixed} · 실행 중 바뀐 상태 유지 ${tally.keptByOthers} · 삭제됨 ${tally.gone}`,
   )
   console.log(
     `  토큰 입력 ${sum.inputTokens} · 출력 ${sum.outputTokens} · 캐시생성 ${sum.cacheCreationTokens} · 캐시읽기 ${sum.cacheReadTokens} · API 환산 $${sum.apiEquivUsd.toFixed(2)}`,
