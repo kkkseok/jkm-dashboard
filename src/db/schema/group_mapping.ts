@@ -32,8 +32,8 @@ import {
  *   - 마켓코드는 **전 브랜드 통틀어 유일**(no_mapping 한 파일에 브랜드가 섞여 와서 마켓코드만으로
  *     브랜드가 정해져야 한다). 다른 브랜드와 겹치면 적재가 UNIQUE 에러로 멈춘다.
  *   - 묶음 내품은 브랜드 안에서만 유일 — 조회도 마켓코드 행의 브랜드로 한정한다.
- *   - 0013 의 default 'cj' 는 배포 전환용(구 코드가 brand 없이 INSERT 해도 깨지지 않게).
- *     새 코드 배포 후 cal_amount.company(0011→0012) 처럼 default 를 제거한다.
+ *   - DB default 없음(0015 에서 제거): brand 를 빠뜨린 INSERT 는 조용히 cj 로 들어가지 않고
+ *     NOT NULL 에러로 막힌다. (0013 의 default 'cj' 는 배포 전환용이었다 — cal_amount.company 0011→0012 와 같은 방식.)
  */
 
 /**
@@ -54,7 +54,7 @@ export const groupMarketMap = pgTable(
   'group_market_map',
   {
     id: bigserial('id', { mode: 'number' }).primaryKey(),
-    brand: text('brand').notNull().default('cj'),
+    brand: text('brand').notNull(),
     marketCode: text('market_code').notNull(),
     sabangnetCode: text('sabangnet_code').notNull(),
     selfCode: text('self_code'),
@@ -99,7 +99,7 @@ export const groupBundleItem = pgTable(
   'group_bundle_item',
   {
     id: bigserial('id', { mode: 'number' }).primaryKey(),
-    brand: text('brand').notNull().default('cj'),
+    brand: text('brand').notNull(),
     bundleSabangnetCode: text('bundle_sabangnet_code').notNull(),
     seq: integer('seq').notNull(),
     componentSelfCode: text('component_self_code').notNull(),
