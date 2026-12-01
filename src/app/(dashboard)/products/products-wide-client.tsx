@@ -13,7 +13,6 @@ import {
   UploadIcon,
   XIcon,
 } from "lucide-react"
-import * as XLSX from "xlsx"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -70,7 +69,7 @@ import {
 } from "@/lib/products/actions"
 import type { ProductWideSortKey } from "@/lib/products/schema"
 import { ProductsViewToggle } from "./products-view-toggle"
-import { buildWideTemplateRows } from "./products-list-client"
+import { downloadProductTemplate } from "@/lib/products/template"
 
 type TypeFilter = "all" | "single" | "composite"
 
@@ -123,9 +122,13 @@ export function ProductsWideClient({
   const [searchInput, setSearchInput] = React.useState(search)
   const [isPending, startTransition] = React.useTransition()
 
-  React.useEffect(() => {
+  // 주소의 검색어가 바뀌면(뒤로 가기·초기화) 입력칸도 맞춘다. effect 대신 렌더 중에 맞춰
+  // 한 번 더 그리는 일을 없앤다(React 권장 방식, lint react-hooks/set-state-in-effect).
+  const [syncedSearch, setSyncedSearch] = React.useState(search)
+  if (search !== syncedSearch) {
+    setSyncedSearch(search)
     setSearchInput(search)
-  }, [search])
+  }
 
   function buildUrl(mutate: (params: URLSearchParams) => void): string {
     const next = new URLSearchParams(searchParams.toString())
@@ -305,13 +308,7 @@ export function ProductsWideClient({
     })
   }
 
-  function downloadTemplate() {
-    const data = buildWideTemplateRows(channelOptions)
-    const ws = XLSX.utils.aoa_to_sheet(data)
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, "Sheet1")
-    XLSX.writeFile(wb, `products_template_${todayYMD()}.xlsx`)
-  }
+  const downloadTemplate = () => downloadProductTemplate(channelOptions)
 
   // 컬럼 visibility 적용된 채널 리스트.
   // visibleChannels 비어있으면 마스터 전체 노출.
@@ -960,10 +957,3 @@ function pageWindow(page: number, totalPages: number): (number | "…")[] {
   return out
 }
 
-function todayYMD(): string {
-  const d = new Date()
-  const y = d.getFullYear()
-  const m = String(d.getMonth() + 1).padStart(2, "0")
-  const dd = String(d.getDate()).padStart(2, "0")
-  return `${y}-${m}-${dd}`
-}

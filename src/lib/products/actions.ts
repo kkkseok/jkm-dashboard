@@ -647,36 +647,16 @@ export async function importProducts(
       }
       const v = parsed.data
 
+      // 행마다 세이브포인트(tx.transaction)로 감싼다. Postgres 는 트랜잭션 안에서 오류가 한 번 나면
+      // 이후 명령을 모두 거부하고 COMMIT 도 실패시켜, 예전엔 충돌 한 줄 때문에 파일 전체가 실패했다
+      // (2026-12 점검 3번, 임시 테이블로 재현). 세이브포인트면 그 행만 되돌리고 다음 행을 계속 넣는다.
       try {
         if (upsert) {
           // v1.2: (sabangnet, channel) 복합 UNIQUE 가 새 키.
           //   - upsert: 같은 페어 발견 시 productCode/brandName/productName/isComposite 덮어쓰기.
-          //   - productCode UNIQUE 충돌은 unique_violation 으로 떨어져 failed 로 누적.
-          await tx
-            .insert(productMaster)
-            .values({
-              sabangnetCode: v.sabangnetCode,
-              brandName: v.brandName,
-              channelName: v.channelName,
-              productCode: v.productCode,
-              productName: v.productName,
-              isComposite: v.isComposite,
-            })
-            .onConflictDoUpdate({
-              target: [productMaster.sabangnetCode, productMaster.channelName],
-              set: {
-                brandName: v.brandName,
-                productCode: v.productCode,
-                productName: v.productName,
-                isComposite: v.isComposite,
-                updatedAt: new Date(),
-              },
-            })
-          result.success += 1
-        } else {
-          // v1.2: (sabangnet, channel) 페어 또는 productCode 충돌 시 skip.
-          try {
-            const inserted = await tx
+          //   - productCode UNIQUE 충돌은 unique_violation 으로 떨어져 failed 로 누적(그 행만 취소).
+          await tx.transaction(async (sp) => {
+            await sp
               .insert(productMaster)
               .values({
                 sabangnetCode: v.sabangnetCode,
@@ -686,27 +666,37 @@ export async function importProducts(
                 productName: v.productName,
                 isComposite: v.isComposite,
               })
-              .onConflictDoNothing({
-                target: [
-                  productMaster.sabangnetCode,
-                  productMaster.channelName,
-                ],
+              .onConflictDoUpdate({
+                target: [productMaster.sabangnetCode, productMaster.channelName],
+                set: {
+                  brandName: v.brandName,
+                  productCode: v.productCode,
+                  productName: v.productName,
+                  isComposite: v.isComposite,
+                  updatedAt: new Date(),
+                },
               })
-              .returning({ id: productMaster.id })
-
-            if (inserted.length > 0) {
-              result.success += 1
-            } else {
-              result.skipped += 1
-            }
-          } catch (err) {
-            if (isUniqueViolation(err)) {
-              // productCode UNIQUE 충돌 → skip
-              result.skipped += 1
-            } else {
-              throw err
-            }
-          }
+          })
+          result.success += 1
+        } else {
+          // v1.2: (sabangnet, channel) 페어 또는 productCode 충돌 시 skip.
+          // 대상 없는 ON CONFLICT DO NOTHING 은 어느 UNIQUE 충돌이든 오류 없이 건너뛴다.
+          const inserted = await tx.transaction(async (sp) =>
+            sp
+              .insert(productMaster)
+              .values({
+                sabangnetCode: v.sabangnetCode,
+                brandName: v.brandName,
+                channelName: v.channelName,
+                productCode: v.productCode,
+                productName: v.productName,
+                isComposite: v.isComposite,
+              })
+              .onConflictDoNothing()
+              .returning({ id: productMaster.id }),
+          )
+          if (inserted.length > 0) result.success += 1
+          else result.skipped += 1
         }
       } catch (err) {
         result.failed.push({

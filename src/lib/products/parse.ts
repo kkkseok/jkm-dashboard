@@ -32,7 +32,6 @@ import { sliceDataRows } from '@/lib/minus/parse'
 import {
   PRODUCT_FIELD_LIMITS,
   PRODUCT_FIXED_HEADER_MAP,
-  PRODUCT_FIXED_HEADER_SET,
   PRODUCT_HEADER_ROWS,
   PRODUCT_TYPE_MAP,
   type ProductFixedFieldKey,

@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import * as XLSX from "xlsx"
+import { downloadProductTemplate } from "@/lib/products/template"
 import { toast } from "sonner"
 import {
   DownloadIcon,
@@ -181,23 +181,7 @@ export function ProductImportDialog({
     onOpenChange(false)
   }
 
-  function downloadTemplate() {
-    // v1.2 Wide format — 4 고정 헤더 + 등록 채널 헤더들 + 예시 2행
-    const channels = channelOptions.length > 0 ? channelOptions : ["GSshop"]
-    const header = ["사방넷코드", "브랜드명", "상품명", "구분", ...channels]
-    const example1: unknown[] = ["SBG-1001", "글리치", "워시팩", "단품"]
-    for (let i = 0; i < channels.length; i++) {
-      example1.push(i === 0 ? "ABC-001" : i === 1 ? "ABC-001-CP" : "")
-    }
-    const example2: unknown[] = ["SBG-1002", "글리치", "세트A", "복합"]
-    for (let i = 0; i < channels.length; i++) {
-      example2.push(i === 1 ? "ABC-002-CP" : i === 2 ? "ABC-002-OH" : "")
-    }
-    const ws = XLSX.utils.aoa_to_sheet([header, example1, example2])
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, "Sheet1")
-    XLSX.writeFile(wb, `products_template_${todayYMD()}.xlsx`)
-  }
+  const downloadTemplate = () => downloadProductTemplate(channelOptions)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

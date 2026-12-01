@@ -34,11 +34,6 @@ export const PRODUCT_FIXED_HEADER_MAP: ReadonlyArray<{
   { header: '구분', field: 'isComposite' },
 ] as const
 
-/** 고정 헤더 텍스트 집합 (채널명 컬럼과 구분용). */
-export const PRODUCT_FIXED_HEADER_SET: ReadonlySet<string> = new Set(
-  PRODUCT_FIXED_HEADER_MAP.map((m) => m.header),
-)
-
 /** import 엑셀의 헤더는 1행, 데이터는 2행부터. (minus 의 2행 병합 헤더와 다름) */
 export const PRODUCT_HEADER_ROWS = 1 as const
 
