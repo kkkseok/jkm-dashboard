@@ -411,7 +411,7 @@ export async function saveProductGroup(
   } catch (err) {
     if (isUniqueViolation(err)) {
       throw new Error(
-        '저장 실패 — 사방넷코드×채널 조합 또는 상품코드가 이미 등록돼 있습니다',
+        '저장 실패: 사방넷코드×채널 조합 또는 상품코드가 이미 등록돼 있습니다',
       )
     }
     throw err

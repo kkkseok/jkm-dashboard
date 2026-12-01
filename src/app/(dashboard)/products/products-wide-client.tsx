@@ -369,9 +369,8 @@ export function ProductsWideClient({
             : "아직 등록된 상품이 없습니다"}
         </AlertTitle>
         <AlertDescription>
-          엑셀 입력 양식과 같은 가로 펼침 화면입니다. 한 행 = 한 사방넷코드,
-          채널 열마다 그 채널의 상품코드가 표시됩니다. 빈 칸(—)은 해당 채널에
-          등록되지 않은 것입니다. 행이나 칸을 누르면 그 사방넷코드의 모든 채널을 한 번에 편집합니다.
+          한 줄에 사방넷코드 하나씩, 채널마다 그 채널의 상품코드를 보여 줍니다. 빈 칸(-)은
+          그 채널에 등록되지 않은 것입니다. 줄이나 칸을 누르면 그 사방넷코드의 모든 채널을 한 번에 편집합니다.
         </AlertDescription>
       </Alert>
 
@@ -632,7 +631,7 @@ export function ProductsWideClient({
                           {cell ? (
                             cell.productCode
                           ) : (
-                            <span className="text-muted-foreground">—</span>
+                            <span className="text-muted-foreground">-</span>
                           )}
                         </TableCell>
                       )
@@ -683,7 +682,7 @@ export function ProductsWideClient({
       {total > 0 && initialRows.length > 0 && (
         <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
           <div className="text-sm text-muted-foreground">
-            사방넷 {koInt.format(total)}건 중 {start}–{end}
+            사방넷 {koInt.format(total)}건 중 {start}~{end}
             {isPending && <span className="ml-2 text-xs">불러오는 중…</span>}
           </div>
           <PageNav
@@ -742,7 +741,7 @@ export function ProductsWideClient({
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>그룹 삭제 확인</DialogTitle>
+            <DialogTitle>전체 채널 삭제 확인</DialogTitle>
             <DialogDescription>
               {deleteTarget && (
                 <>
@@ -771,9 +770,9 @@ export function ProductsWideClient({
               variant="destructive"
               onClick={handleDelete}
               disabled={isDeleting}
-              aria-label="그룹 삭제 확정"
+              aria-label="전체 채널 삭제 확정"
             >
-              {isDeleting ? "삭제 중…" : "그룹 삭제"}
+              {isDeleting ? "삭제 중…" : "전체 채널 삭제"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -817,7 +816,7 @@ function ChannelVisibilityFilter({
           <Button
             variant="outline"
             size="sm"
-            aria-label={`표시 채널 — 현재 ${selectedCount === 0 ? "전체" : `${selectedCount}개`}`}
+            aria-label={`표시 채널, 현재 ${selectedCount === 0 ? "전체" : `${selectedCount}개`}`}
           >
             표시 채널
             {selectedCount > 0 && (

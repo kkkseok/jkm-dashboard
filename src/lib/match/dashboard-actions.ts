@@ -259,7 +259,7 @@ export async function decideMatchByHuman(pairId: number, to: 'match' | 'diff', n
     pairId,
     ['unsure', 'match', 'diff', 'unfixed', 'done'],
     to,
-    `확인자 판정: ${to === 'match' ? '같은 상품' : '다름'}${memo ? ` — ${memo}` : ''}`,
+    `확인자 판정: ${to === 'match' ? '같은 상품' : '다름'}${memo ? ` · ${memo}` : ''}`,
     { humanDecidedAt: new Date() },
   )
 }

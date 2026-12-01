@@ -366,8 +366,7 @@ export function CalAmountListClient({
             <span className="font-semibold text-primary">
               {companyLabel(company)}
             </span>{" "}
-            상품코드별 후정산금 이력입니다. 같은 상품코드가 다시 추가되면
-            최상단(최신)의 값이 분석 시 계산에 사용됩니다.
+            상품코드별 후정산금 이력입니다.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -389,8 +388,7 @@ export function CalAmountListClient({
             : `${companyLabel(company)}에 아직 등록된 후정산금이 없습니다`}
         </AlertTitle>
         <AlertDescription>
-          최신 데이터가 최상단에 표시됩니다. 같은 상품코드가 다시 추가되면
-          최상단(최신)의 값이 분석 시 계산에 사용됩니다. 엑셀로 대량
+          같은 상품코드가 여러 번 있으면 맨 위(가장 최근)의 값으로 계산합니다. 한꺼번에
           추가하려면 「엑셀 업로드」를 사용하세요.
         </AlertDescription>
       </Alert>
@@ -556,7 +554,7 @@ export function CalAmountListClient({
       {total > 0 && (
         <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
           <div className="text-sm text-muted-foreground">
-            {koInt.format(total)}건 중 {start}–{end}
+            {koInt.format(total)}건 중 {start}~{end}
             {isPending && <span className="ml-2 text-xs">불러오는 중…</span>}
           </div>
           <PageNav

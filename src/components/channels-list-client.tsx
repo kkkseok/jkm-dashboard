@@ -440,7 +440,7 @@ function ChannelRowItem({
             disabled={deleteDisabled || disabled}
             aria-label={
               deleteDisabled
-                ? `${row.name} — ${row.usageCount}건 상품에서 사용 중 (삭제 불가)`
+                ? `${row.name}: ${row.usageCount}건 상품에서 사용 중 (삭제 불가)`
                 : `${row.name} 채널 삭제`
             }
             title={

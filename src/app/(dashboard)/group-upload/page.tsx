@@ -23,7 +23,6 @@ export default async function GroupUploadPage() {
       key={company}
       company={company}
       sourceReady={sourceReady}
-      status={status}
     />
   )
 }

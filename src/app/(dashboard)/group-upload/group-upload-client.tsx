@@ -26,7 +26,6 @@ import { parseNoMapping } from "@/lib/group/gen/parse"
 import { resolveGroupUpload } from "@/lib/group/gen/actions"
 import { downloadGroupUpload, toOutputAoa } from "@/lib/group/gen/build"
 import type { OutputRow, ResolveResult } from "@/lib/group/gen/types"
-import type { GroupSourceStatus } from "@/lib/group/actions"
 import { groupBrandsOf } from "@/lib/group/brands"
 import { type Company, companyLabel } from "@/lib/company"
 
@@ -53,7 +52,7 @@ function OutputPreview({ rows }: { rows: OutputRow[] }) {
   return (
     <div className="space-y-1">
       <p className="text-xs font-medium text-muted-foreground">
-        결과 미리보기 — group_upload 형식 ({koInt.format(body.length)}행)
+        결과 미리보기 ({koInt.format(body.length)}행)
       </p>
       <div className="max-h-[480px] overflow-auto rounded-md border">
         <Table density="compact">
@@ -111,11 +110,9 @@ function outputFileName(inputName: string): string {
 export function GroupUploadClient({
   company,
   sourceReady,
-  status,
 }: {
   company: Company
   sourceReady: boolean
-  status: GroupSourceStatus
 }) {
   const brands = groupBrandsOf(company)
   const noBrands = brands.length === 0
@@ -136,14 +133,14 @@ export function GroupUploadClient({
     try {
       const lines = await parseNoMapping(file)
       if (lines.length === 0) {
-        throw new Error("마켓코드가 있는 주문 행을 찾지 못했습니다. 미매핑 주문 파일(no_mapping.xlsx)이 맞는지 확인해 주세요.")
+        throw new Error("마켓코드가 있는 주문 행을 찾지 못했습니다. 사방넷 미매핑 주문 파일이 맞는지 확인해 주세요.")
       }
       setPhase("resolving")
       const res = await resolveGroupUpload(company, lines)
       setResult(res)
       setPhase("ready")
       toast.success(
-        `매핑 완료 — 그룹 ${koInt.format(res.stats.groupCount)} · 출력 ${koInt.format(res.stats.rowCount)}행` +
+        `매핑 완료: 그룹 ${koInt.format(res.stats.groupCount)} · 출력 ${koInt.format(res.stats.rowCount)}행` +
           (res.stats.unmappedCount > 0 ? ` · 미매핑 ${koInt.format(res.stats.unmappedCount)}` : ""),
       )
     } catch (err) {
@@ -175,7 +172,7 @@ export function GroupUploadClient({
     <div className="space-y-6">
       <div className="space-y-1">
         <p className="text-sm text-muted-foreground">
-          매핑 안 된 주문(no_mapping.xlsx)을 올리면 그룹 상품 등록 파일(group_upload.xlsx)로 변환합니다.
+          사방넷 미매핑 주문 파일을 올리면 그룹상품 등록 파일로 바꿔 줍니다.
         </p>
       </div>
 
@@ -191,7 +188,7 @@ export function GroupUploadClient({
           <Alert variant="destructive">
             <AlertTitle>소스 데이터가 비어 있습니다</AlertTitle>
             <AlertDescription>
-              먼저 <span className="font-medium">그룹 매핑 소스</span> 메뉴에서 상품 마스터·ERP 코드를 등록하세요.
+              먼저 <span className="font-medium">그룹 매핑 소스</span> 메뉴에서 ERP 코드표와 상품 마스터를 등록하세요.
             </AlertDescription>
           </Alert>
         )
@@ -199,22 +196,11 @@ export function GroupUploadClient({
 
       <Card>
         <CardHeader>
-          <CardTitle>no_mapping 업로드 → group_upload 생성</CardTitle>
+          <CardTitle>미매핑 주문 업로드</CardTitle>
           <CardDescription>
-            마켓코드(H열) 기준으로 {companyLabel(company)} 브랜드(
-            {brands.map((b) => b.label).join(" · ") || "없음"}) 안에서 매핑합니다. 브랜드가 섞인 파일
-            하나를 그대로 올리면 됩니다.
+            {companyLabel(company)} 브랜드({brands.map((b) => b.label).join(" · ") || "없음"})가 섞여
+            있어도 파일 하나로 올리면 됩니다.
           </CardDescription>
-          <p className="text-xs text-muted-foreground">
-            소스 현황 ·{" "}
-            {brands.map((b) => (
-              <span key={b.key}>
-                {b.label} 마켓 {koInt.format(status.brands[b.key].marketCount)} · 묶음{" "}
-                {koInt.format(status.brands[b.key].bundleCount)} ·{" "}
-              </span>
-            ))}
-            ERP 코드표(공통) {koInt.format(status.erp.count)}
-          </p>
         </CardHeader>
 
         <CardContent className="space-y-3">
@@ -236,9 +222,7 @@ export function GroupUploadClient({
           >
             <UploadCloudIcon className="size-7 text-muted-foreground" />
             <span className="text-sm font-medium">클릭하거나 파일을 끌어다 놓으세요</span>
-            <span className="text-xs text-muted-foreground">
-              .xlsx (비밀번호 1111 보호 파일 자동 처리)
-            </span>
+            <span className="text-xs text-muted-foreground">엑셀 파일(.xlsx)</span>
           </button>
 
           <input
@@ -268,7 +252,7 @@ export function GroupUploadClient({
                 <span className="font-medium tabular-nums">{koInt.format(result.stats.rowCount)}</span>행
               </p>
               <p className="text-xs text-muted-foreground">
-                입력 {koInt.format(result.stats.inputCount)} · 중복 마켓코드 {koInt.format(result.stats.dupCount)}(첫 등장만) · 미매핑{" "}
+                주문 {koInt.format(result.stats.inputCount)}행 · 중복 마켓코드 {koInt.format(result.stats.dupCount)} · 미매핑{" "}
                 <span className={result.stats.unmappedCount > 0 ? "font-medium text-warning" : ""}>
                   {koInt.format(result.stats.unmappedCount)}
                 </span>
@@ -277,12 +261,12 @@ export function GroupUploadClient({
               {result.unmapped.length > 0 && (
                 <details className="text-xs text-muted-foreground">
                   <summary className="cursor-pointer font-medium text-warning">
-                    미매핑 {koInt.format(result.unmapped.length)}건 (출력 제외 — 마스터 갱신 후 재시도)
+                    미매핑 {koInt.format(result.unmapped.length)}건은 파일에서 빠집니다. 상품 마스터를 갱신한 뒤 다시 올려 주세요.
                   </summary>
                   <ul className="mt-1 max-h-40 space-y-0.5 overflow-y-auto">
                     {result.unmapped.slice(0, 30).map((u, i) => (
                       <li key={i}>
-                        <span className="font-mono">{u.marketCode}</span> · {u.marketProductName || "(상품명 없음)"} — {u.reason}
+                        <span className="font-mono">{u.marketCode}</span> · {u.marketProductName || "(상품명 없음)"} · {u.reason}
                       </li>
                     ))}
                     {result.unmapped.length > 30 && (
@@ -316,7 +300,7 @@ export function GroupUploadClient({
             disabled={phase !== "ready" || !result || result.rows.length === 0}
           >
             <DownloadIcon className="size-4" />
-            group_upload.xlsx 다운로드
+            그룹상품 등록 파일 다운로드
           </Button>
         </CardFooter>
       </Card>

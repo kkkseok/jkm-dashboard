@@ -194,9 +194,8 @@ export function CalAmountUploadDialog({
             <span className="font-semibold text-primary">
               {companyLabel(company)} 후정산금으로 저장됩니다.
             </span>{" "}
-            첫 행이 제목(A열 상품코드, B열 후정산금)인 엑셀을 올려 주세요.
-            추가한 내용은 최신 값으로 목록 맨 위에 표시됩니다. 비밀번호(1111)
-            보호 파일도 자동 처리됩니다.
+            양식에 상품코드와 후정산금을 채워 올려 주세요. 추가한 내용은 목록 맨 위에
+            최신 값으로 표시됩니다.
           </DialogDescription>
         </DialogHeader>
 

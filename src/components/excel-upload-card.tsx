@@ -154,7 +154,7 @@ export function UploadCard<T>({
               클릭하거나 파일을 끌어다 놓으세요
             </span>
             <span className="text-xs text-muted-foreground">
-              .xlsx (비밀번호 1111 보호 파일 자동 처리)
+              엑셀 파일(.xlsx)
             </span>
           </button>
         )}

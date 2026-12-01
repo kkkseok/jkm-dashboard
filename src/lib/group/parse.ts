@@ -65,7 +65,7 @@ export function detectMasterLayout(ws: XLSX.WorkSheet): ProductMasterLayout {
   }
   if (headerR < 0) {
     throw new Error(
-      `상품 마스터 헤더를 찾을 수 없습니다 — 첫 번째 시트 상단 ${PM.headerScanRows}행 안에 ` +
+      `상품 마스터 헤더를 찾을 수 없습니다. 첫 번째 시트 상단 ${PM.headerScanRows}행 안에 ` +
         `"${PM.headers.sabangnetCode}" 헤더가 없습니다. 마스터 시트가 맨 앞에 있는지 확인하세요.`,
     )
   }
@@ -95,7 +95,7 @@ export function detectMasterLayout(ws: XLSX.WorkSheet): ProductMasterLayout {
   const idx = found as Record<ProductMasterHeaderKey, number>
   if (idx.productName - idx.sabangnetCode < 2) {
     throw new Error(
-      `상품 마스터 채널 열이 없습니다 — "${PM.headers.sabangnetCode}"(${col(idx.sabangnetCode)}) 와 ` +
+      `상품 마스터 채널 열이 없습니다. "${PM.headers.sabangnetCode}"(${col(idx.sabangnetCode)}) 와 ` +
         `"${PM.headers.productName}"(${col(idx.productName)}) 사이에 채널 열이 있어야 합니다.`,
     )
   }
@@ -193,7 +193,7 @@ export async function parseProductMasterRaw(
           pushSample(
             warnings,
             '[마켓코드 중복] ',
-            `${marketCode} (사방넷 ${sabangnetCode}) — 첫 등장만 사용`,
+            `${marketCode} (사방넷 ${sabangnetCode}): 첫 등장만 사용`,
             5,
           )
           continue
@@ -228,7 +228,7 @@ export async function parseProductMasterRaw(
         pushSample(
           warnings,
           '[묶음 수식 해석 실패] ',
-          `${selfCode} — 매입가 수식이 표준 형태가 아님`,
+          `${selfCode}: 매입가 수식이 표준 형태가 아님`,
           5,
         )
         continue
@@ -304,7 +304,7 @@ export async function parseProductInfo(
     if (erpCode === '') continue
     if (seenErp.has(erpCode)) {
       dupErpCount++
-      pushSample(warnings, '[ERP 코드 중복] ', `${erpCode} — 첫 등장만 사용`, 5)
+      pushSample(warnings, '[ERP 코드 중복] ', `${erpCode}: 첫 등장만 사용`, 5)
       continue
     }
     seenErp.add(erpCode)

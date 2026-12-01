@@ -111,22 +111,22 @@ export function parseMatchSourceBuffer(buf: ArrayBuffer): MatchSourceParseResult
 
     if (!matCode) {
       invalidCount++
-      pushSample(warnings, '[자재코드 없음] ', `${excelRow}행 — 제외`, 5)
+      pushSample(warnings, '[자재코드 없음] ', `${excelRow}행: 제외`, 5)
       continue
     }
     if (!CJ_URL_RE.test(cjUrl)) {
       invalidCount++
-      pushSample(warnings, '[본사 URL 오류] ', `${excelRow}행 ${matCode} — 제외`, 5)
+      pushSample(warnings, '[본사 URL 오류] ', `${excelRow}행 ${matCode}: 제외`, 5)
       continue
     }
     if (!GS_URL_RE.test(gsUrl)) {
       invalidCount++
-      pushSample(warnings, '[GS URL 오류] ', `${excelRow}행 ${matCode} — 제외`, 5)
+      pushSample(warnings, '[GS URL 오류] ', `${excelRow}행 ${matCode}: 제외`, 5)
       continue
     }
     if (seen.has(matCode)) {
       dupCount++
-      pushSample(warnings, '[자재코드 중복] ', `${matCode} — 첫 등장만 사용`, 5)
+      pushSample(warnings, '[자재코드 중복] ', `${matCode}: 첫 등장만 사용`, 5)
       continue
     }
     seen.add(matCode)

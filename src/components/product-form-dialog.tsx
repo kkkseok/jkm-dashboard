@@ -297,7 +297,7 @@ export function ProductFormDialog({
       if (result.updated > 0) parts.push(`수정 ${result.updated}건`)
       if (result.deleted > 0) parts.push(`삭제 ${result.deleted}건`)
       const summary = parts.length === 0 ? "변경 사항 없음" : parts.join(" · ")
-      toast.success(`${sabangnetCode.trim()} 저장 — ${summary}`)
+      toast.success(`${sabangnetCode.trim()} 저장: ${summary}`)
       onSaved?.()
       onOpenChange(false)
     } catch (err) {
@@ -310,7 +310,7 @@ export function ProductFormDialog({
     }
   }
 
-  const title = mode === "edit" ? "상품 그룹 수정" : "상품 그룹 추가"
+  const title = mode === "edit" ? "상품 수정" : "상품 추가"
 
   // 이미 선택된 채널은 다른 행 Select 옵션에서 disable
   const selectedChannels = new Set(
@@ -358,8 +358,7 @@ export function ProductFormDialog({
             )}
             {mode === "create" && !errors.sabangnetCode && (
               <p className="text-xs text-muted-foreground">
-                같은 사방넷코드가 이미 있으면 채널이 합쳐집니다 (그룹 단위
-                저장).
+                같은 사방넷코드가 이미 있으면 채널이 합쳐집니다.
               </p>
             )}
           </div>

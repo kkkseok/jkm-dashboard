@@ -51,7 +51,7 @@ export function detectVelourLayout(ws: XLSX.WorkSheet): VelourMasterLayout {
   const headerR = findHeaderRow(ws, VM.headers.sabangnetCode, VM.headerScanRows, VM.headerScanCols)
   if (headerR < 0) {
     throw new Error(
-      `밸루어 마스터 헤더를 찾을 수 없습니다 — "${VM.mainSheet}" 시트 상단 ${VM.headerScanRows}행 안에 ` +
+      `밸루어 마스터 헤더를 찾을 수 없습니다. "${VM.mainSheet}" 시트 상단 ${VM.headerScanRows}행 안에 ` +
         `"${VM.headers.sabangnetCode}" 헤더가 없습니다.`,
     )
   }
@@ -90,7 +90,7 @@ export function detectVelourLayout(ws: XLSX.WorkSheet): VelourMasterLayout {
   }
   if (channelIdx.length === 0) {
     throw new Error(
-      `밸루어 마스터 채널 열이 없습니다 — "${VM.headers.brand}"(${col(idx.brand)}) 와 ` +
+      `밸루어 마스터 채널 열이 없습니다. "${VM.headers.brand}"(${col(idx.brand)}) 와 ` +
         `"${VM.headers.sabangnetCode}"(${col(idx.sabangnetCode)}) 사이에 채널 열이 있어야 합니다.`,
     )
   }
@@ -169,7 +169,7 @@ export async function parseVelourMaster(
     const formula = ws[`${fmlCol}${excelRow}`]?.f as string | undefined
     const refs = [...(formula ?? '').matchAll(formulaRe)].map((m) => Number(m[1]))
     if (refs.length === 0) {
-      pushSample(warnings, '[묶음 수식 해석 실패] ', `${tag} — 매입단가 수식이 표준 형태가 아님`, 5)
+      pushSample(warnings, '[묶음 수식 해석 실패] ', `${tag}: 매입단가 수식이 표준 형태가 아님`, 5)
       return null
     }
     const erps = refs.map(erpAtExcelRow)
@@ -178,7 +178,7 @@ export async function parseVelourMaster(
       pushSample(
         warnings,
         '[묶음 내품 ERP 코드 없음] ',
-        `${tag} — 수식 참조 ${refs[badAt]}행의 Erpia 코드가 비었거나 묶음/코드 아님`,
+        `${tag}: 수식 참조 ${refs[badAt]}행의 Erpia 코드가 비었거나 묶음/코드 아님`,
         5,
       )
       return null
@@ -196,7 +196,7 @@ export async function parseVelourMaster(
       pushSample(
         warnings,
         '[묶음 수량 개수 불일치] ',
-        `${tag} — 상품명 수량 ${nameQtys.length}개, 수식 내품 ${refs.length}개`,
+        `${tag}: 상품명 수량 ${nameQtys.length}개, 수식 내품 ${refs.length}개`,
         5,
       )
       return null
@@ -257,7 +257,7 @@ export async function parseVelourMaster(
       for (const marketCode of splitMarketCodes(row[ci])) {
         if (seenMarket.has(marketCode)) {
           dupMarketCount++
-          pushSample(warnings, '[마켓코드 중복] ', `${marketCode} (사방넷 ${sabangnetCode}) — 첫 등장만 사용`, 5)
+          pushSample(warnings, '[마켓코드 중복] ', `${marketCode} (사방넷 ${sabangnetCode}): 첫 등장만 사용`, 5)
           continue
         }
         seenMarket.add(marketCode)

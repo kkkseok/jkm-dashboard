@@ -57,7 +57,7 @@ export async function checkMasterAgainstDb(
       .map((c) => `${c.marketCode}(${c.brand === 'cj' || c.brand === 'velour' ? groupBrandLabel(c.brand) : c.brand})`)
       .join(', ')
     throw new Error(
-      `다른 브랜드에 이미 등록된 마켓코드가 ${conflicts.length}개 있어 적재할 수 없습니다 — ${sample}. ` +
+      `다른 브랜드에 이미 등록된 마켓코드가 ${conflicts.length}개 있어 등록할 수 없습니다: ${sample}. ` +
         '마켓코드는 브랜드를 통틀어 하나의 상품만 가리켜야 합니다. 마스터 파일을 확인하세요.',
     )
   }

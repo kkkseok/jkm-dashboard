@@ -61,7 +61,7 @@ export function MatchUploadDialog({
           {open && (
             <UploadCard<MatchSourcePreview>
               title="대조 대상 목록"
-              description="자재코드 · 자재명(상품명) · GS · 본사(더마켓) 열이 있는 엑셀을 올려 주세요. 제목 행 위치는 자동으로 찾고, '전체리스트' 시트가 있으면 그 시트를 읽습니다."
+              description="자재코드 · 자재명(상품명) · GS · 본사(더마켓) 열이 있는 엑셀을 올려 주세요."
               lastCount={total}
               lastUpdatedAt={lastRegisteredAt}
               parse={parseWithDiff}
@@ -88,10 +88,6 @@ export function MatchUploadDialog({
                   )}
                   <p className="text-xs text-muted-foreground">
                     제외 · 자재코드 중복 {koInt.format(p.stats.dupCount)} · 형식 오류 {koInt.format(p.stats.invalidCount)}
-                  </p>
-                  <p className="text-xs text-muted-foreground">
-                    읽은 위치 · 시트 {p.layout.sheet} · 제목 행 {p.layout.headerRow}행 · 자재코드 {p.layout.cols.matCode}열 · 자재명{" "}
-                    {p.layout.cols.productName}열 · GS {p.layout.cols.gsUrl}열 · 본사 {p.layout.cols.cjUrl}열
                   </p>
                 </div>
               )}

@@ -722,7 +722,7 @@ export function ProductsListClient({
       {total > 0 && initialRows.length > 0 && (
         <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
           <div className="text-sm text-muted-foreground">
-            {koInt.format(total)}건 중 {start}–{end}
+            {koInt.format(total)}건 중 {start}~{end}
             {isPending && <span className="ml-2 text-xs">불러오는 중…</span>}
           </div>
           <PageNav
@@ -856,7 +856,7 @@ function ChannelFilter({
           <Button
             variant="outline"
             size="sm"
-            aria-label={`채널 필터 — 현재 ${selectedCount === 0 ? "전체" : `${selectedCount}개 선택`}`}
+            aria-label={`채널 필터, 현재 ${selectedCount === 0 ? "전체" : `${selectedCount}개 선택`}`}
           >
             채널
             {selectedCount > 0 && (

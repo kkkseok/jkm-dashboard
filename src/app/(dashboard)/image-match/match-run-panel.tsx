@@ -89,7 +89,7 @@ export function MatchRunPanel({ run: initialRun, pendingCount }: Props) {
         if (prev?.running && next && !next.running && next.id === prev.id) {
           // 실행이 끝났다 — 목록·집계를 새로 읽는다.
           if (next.error) toast.error(`실행이 정상적으로 끝나지 않았습니다. ${friendlyRunError(next.error)}`)
-          else toast.success(`확인 완료 — 판정 ${koInt.format(next.judged)}건`)
+          else toast.success(`확인 완료: 판정 ${koInt.format(next.judged)}건`)
           router.refresh()
         }
         return next
@@ -155,7 +155,7 @@ export function MatchRunPanel({ run: initialRun, pendingCount }: Props) {
           ) : waiting ? (
             <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
               <Loader2Icon className="size-4 animate-spin" />
-              실행 준비 중 — 1~2분 뒤 시작합니다
+              실행 준비 중입니다. 1~2분 뒤 시작합니다
             </span>
           ) : (
             <>
@@ -191,7 +191,7 @@ export function MatchRunPanel({ run: initialRun, pendingCount }: Props) {
           </div>
           <p className="flex flex-wrap gap-x-3 text-sm tabular-nums">
             {collecting ? (
-              <span>이미지 수집 중 — 대상 {koInt.format(run.total)}건</span>
+              <span>이미지 수집 중 · 대상 {koInt.format(run.total)}건</span>
             ) : (
               <>
                 <span className="font-medium">

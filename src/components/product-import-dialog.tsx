@@ -93,7 +93,7 @@ export function ProductImportDialog({
   async function handleFile(file: File) {
     setParseError(null)
     if (!file.name.toLowerCase().endsWith(".xlsx")) {
-      setParseError(`xlsx 파일만 지원합니다. 현재 파일: ${file.name}`)
+      setParseError(`엑셀 파일(.xlsx)만 올릴 수 있습니다. 현재 파일: ${file.name}`)
       return
     }
     try {
@@ -205,9 +205,9 @@ export function ProductImportDialog({
         <DialogHeader>
           <DialogTitle>
             {stage.kind === "select" && "엑셀로 상품 일괄 등록"}
-            {stage.kind === "preview" && "엑셀로 상품 일괄 등록 — 미리보기"}
-            {stage.kind === "progress" && "엑셀로 상품 일괄 등록 — 진행 중"}
-            {stage.kind === "done" && "엑셀로 상품 일괄 등록 — 완료"}
+            {stage.kind === "preview" && "엑셀로 상품 일괄 등록 (미리보기)"}
+            {stage.kind === "progress" && "엑셀로 상품 일괄 등록 (진행 중)"}
+            {stage.kind === "done" && "엑셀로 상품 일괄 등록 (완료)"}
           </DialogTitle>
         </DialogHeader>
 
@@ -238,7 +238,7 @@ export function ProductImportDialog({
                 className="size-10 text-muted-foreground"
               />
               <p className="text-sm">
-                여기에 xlsx 파일을 끌어놓거나 클릭하세요
+                여기에 엑셀 파일(.xlsx)을 끌어놓거나 클릭하세요
               </p>
               <Button
                 variant="outline"
@@ -279,12 +279,11 @@ export function ProductImportDialog({
               </p>
               <ul className="mt-2 list-disc space-y-1 pl-5">
                 <li>
-                  가로 양식: 첫 행에 고정 4개 열 (사방넷코드 / 브랜드명 / 상품명
-                  / 구분) + 채널 열들
+                  첫 행에 사방넷코드, 브랜드명, 상품명, 구분을 적고 그 오른쪽에 채널 이름을
+                  적습니다
                 </li>
                 <li>
-                  채널 열은 자유롭게 추가 — 첫 행의 이름이 곧 채널명. 비어 있는 채널
-                  칸은 자동으로 건너뜀
+                  채널은 오른쪽에 계속 추가할 수 있고, 비어 있는 채널 칸은 건너뜁니다
                 </li>
                 <li>&quot;구분&quot; 값은 &quot;단품&quot; 또는 &quot;복합&quot;</li>
                 <li>(사방넷코드, 채널) 조합과 상품코드는 서로 겹칠 수 없음</li>

@@ -371,7 +371,7 @@ export function MatchDashboardClient({ data, stale }: Props) {
             </select>
           </label>
           <span className="tabular-nums">
-            {koInt.format(firstRow)}–{koInt.format(lastRow)} / {koInt.format(filtered.length)}건
+            {koInt.format(firstRow)}~{koInt.format(lastRow)} / {koInt.format(filtered.length)}건
           </span>
           <div className="flex items-center gap-1">
             <Button variant="outline" size="sm" disabled={pageIndex === 0} onClick={() => setPagination((p) => ({ ...p, pageIndex: pageIndex - 1 }))}>
@@ -682,7 +682,7 @@ function DifferenceCard({ d, no, onZoom }: { d: VerdictDifference; no: number; o
         {d.verify && (
           <span className="text-xs text-muted-foreground" title={d.verifyNote}>
             재확인: {VERIFY_LABEL[d.verify]}
-            {d.verifyNote ? ` — ${d.verifyNote}` : ""}
+            {d.verifyNote ? `: ${d.verifyNote}` : ""}
           </span>
         )}
       </div>
@@ -985,7 +985,7 @@ function PairSheetBody({
           <div className="space-y-6 p-4">
             {p.status === "done" && (
               <Alert>
-                <AlertTitle>처리 완료 — 다음 자동 확인 때 다시 확인합니다</AlertTitle>
+                <AlertTitle>처리 완료. 다음 자동 확인 때 다시 확인합니다</AlertTitle>
                 {p.resolvedNote && <AlertDescription>메모: {p.resolvedNote}</AlertDescription>}
               </Alert>
             )}
@@ -1041,7 +1041,7 @@ function PairSheetBody({
                 defaultOpen
                 title={
                   <>
-                    전체 상세 이미지 — CJ {full.cj.length}장 · GS {full.gs.length}장
+                    전체 상세 이미지 · CJ {full.cj.length}장 · GS {full.gs.length}장
                     {changedCount > 0 && <Badge className="ml-1 bg-amber-500 text-white">변경 {changedCount}장</Badge>}
                   </>
                 }
@@ -1052,7 +1052,7 @@ function PairSheetBody({
                 </p>
                 {latest.changes && (
                   <p className="text-xs text-muted-foreground">
-                    {fmt(latest.changes.since)} 판정 이후 —{" "}
+                    {fmt(latest.changes.since)} 판정 이후 변경:{" "}
                     {SIDES.map((side) => {
                       const added = full[side].filter((s) => s.changed).length
                       const removed = latest.changes![`${side}Removed`]
@@ -1109,7 +1109,7 @@ function PairSheetBody({
               autoFocus
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="메모 (선택) — 예: 썸네일·상세 교체 요청 완료"
+              placeholder="메모 (선택). 예: 썸네일·상세 교체 요청 완료"
               rows={2}
             />
           )}
@@ -1134,7 +1134,7 @@ function PairSheetBody({
           <DialogHeader>
             <DialogTitle>대조 대상에서 삭제할까요?</DialogTitle>
             <DialogDescription>
-              {p?.matCode} {p?.productName} — 그동안의 확인·판정 기록과 상태 이력도 함께 지워지며 되돌릴 수 없습니다. 다시 확인하려면 엑셀로 다시 등록해야 합니다.
+              {p?.matCode} {p?.productName}. 그동안의 확인·판정 기록과 상태 이력도 함께 지워지며 되돌릴 수 없습니다. 다시 확인하려면 엑셀로 다시 등록해야 합니다.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

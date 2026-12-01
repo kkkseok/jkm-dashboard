@@ -124,14 +124,14 @@ function CoverageLine({ coverage, keyLabel }: { coverage: ErpCoverage; keyLabel:
   if (coverage.missing === 0) {
     return (
       <p className="text-xs text-muted-foreground">
-        ERP 코드표 대조 · {keyLabel} {fmt(coverage.checked)}개 모두 등록됨
+        ERP 코드표 확인 · {keyLabel} {fmt(coverage.checked)}개 모두 있음
       </p>
     )
   }
   return (
     <p className="text-xs font-medium text-warning" title={coverage.missingSample.join(", ")}>
-      ERP 코드표에 없는 {keyLabel} {fmt(coverage.missing)}개 / {fmt(coverage.checked)}개 — 그룹 생성
-      시 미매핑됩니다. ERP 코드표를 먼저 갱신하세요. (예: {coverage.missingSample.join(", ")})
+      ERP 코드표에 없는 {keyLabel} {fmt(coverage.missing)}개 / {fmt(coverage.checked)}개. 그룹 생성
+      때 매핑되지 않으니 ERP 코드표를 먼저 갱신하세요. (예: {coverage.missingSample.join(", ")})
     </p>
   )
 }
@@ -168,17 +168,15 @@ function BrandMasterCard({
         <div className="space-y-1">
           <p>
             마켓코드 <span className="font-medium tabular-nums">{fmt(p.stats.marketCount)}</span>건 ·
-            묶음 <span className="font-medium tabular-nums">{fmt(p.stats.bundleCount)}</span>개(내품{" "}
-            {fmt(p.stats.bundleItemCount)})
+            묶음 <span className="font-medium tabular-nums">{fmt(p.stats.bundleCount)}</span>개(구성품{" "}
+            {fmt(p.stats.bundleItemCount)}) ·{" "}
+            <span title={p.layout.channelNames.join(", ")}>
+              채널 {fmt(p.layout.channelNames.length)}개
+            </span>
           </p>
           <p className="text-xs text-muted-foreground">
-            마켓코드 중복 {fmt(p.stats.dupMarketCount)} · 묶음수식 실패{" "}
-            {fmt(p.stats.bundleFormulaFailCount)} (첫 등장/표준수식만 반영)
-          </p>
-          <p className="text-xs text-muted-foreground" title={p.layout.channelNames.join(", ")}>
-            읽은 위치 · 제목 행 {p.layout.headerRow}행 · 채널 {fmt(p.layout.channelNames.length)}종(
-            {p.layout.channelRange.first}~{p.layout.channelRange.last}) · 묶음 기준{" "}
-            {p.layout.bundleFormulaLabel} · {p.layout.cols.bundleFormula}열
+            마켓코드 중복 {fmt(p.stats.dupMarketCount)} · 묶음 구성 확인 실패{" "}
+            {fmt(p.stats.bundleFormulaFailCount)}
           </p>
           <CoverageLine coverage={p.coverage} keyLabel="자체코드" />
         </div>
@@ -203,18 +201,16 @@ function BrandMasterCard({
           <p>
             상품 <span className="font-medium tabular-nums">{fmt(p.stats.productCount)}</span>행 ·
             마켓코드 <span className="font-medium tabular-nums">{fmt(p.stats.marketCount)}</span>건 ·
-            묶음 <span className="font-medium tabular-nums">{fmt(p.stats.bundleCount)}</span>개(내품{" "}
-            {fmt(p.stats.bundleItemCount)})
+            묶음 <span className="font-medium tabular-nums">{fmt(p.stats.bundleCount)}</span>개(구성품{" "}
+            {fmt(p.stats.bundleItemCount)}) ·{" "}
+            <span title={p.layout.channelNames.join(", ")}>
+              채널 {fmt(p.layout.channelCols.length)}개
+            </span>
           </p>
           <p className="text-xs text-muted-foreground">
-            Erpia 코드 없음(제외) {fmt(p.stats.noErpCount)} · 마켓코드 중복{" "}
-            {fmt(p.stats.dupMarketCount)} · 묶음 실패 {fmt(p.stats.bundleFailCount)} · 수량 표기
-            없음(각 1개) {fmt(p.stats.bundleQtyDefaultCount)}
-          </p>
-          <p className="text-xs text-muted-foreground" title={p.layout.channelNames.join(", ")}>
-            읽은 위치 · 제목 행 {p.layout.headerRow}행 · 채널 {fmt(p.layout.channelCols.length)}종 ·
-            사방넷 {p.layout.cols.sabangnetCode}열 · Erpia {p.layout.cols.erpCode}열 · 묶음 기준{" "}
-            {p.layout.cols.bundleFormula}열(내품)
+            ERP 코드 없는 상품(제외) {fmt(p.stats.noErpCount)} · 마켓코드 중복{" "}
+            {fmt(p.stats.dupMarketCount)} · 묶음 구성 확인 실패 {fmt(p.stats.bundleFailCount)} ·
+            상품명에 수량 없음(1개로 처리) {fmt(p.stats.bundleQtyDefaultCount)}
           </p>
           <CoverageLine coverage={p.coverage} keyLabel="ERP 코드" />
         </div>
@@ -241,9 +237,7 @@ function ErpCodeCard({ status, onDone }: { status: GroupSourceStatus; onDone: ()
             있음 <span className="font-medium tabular-nums">{fmt(p.stats.selfCodeCount)}</span>건
           </p>
           <p className="text-xs text-muted-foreground">
-            자체코드 미기입 {fmt(p.stats.erpCount - p.stats.selfCodeCount)} (ERP 코드로만 찾음) ·
-            자체코드 중복 {fmt(p.stats.dupSelfCount)} (첫 행 사용) · ERP 코드 중복{" "}
-            {fmt(p.stats.dupErpCount)} (첫 등장만)
+            자체코드 중복 {fmt(p.stats.dupSelfCount)} · ERP 코드 중복 {fmt(p.stats.dupErpCount)}
           </p>
         </div>
       )}
