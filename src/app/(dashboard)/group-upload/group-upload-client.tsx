@@ -98,13 +98,15 @@ function OutputPreview({ rows }: { rows: OutputRow[] }) {
   )
 }
 
-/** no_mapping_0609.xlsx → group_upload_0609.xlsx 처럼 이름 이어받기. */
+/**
+ * 다운로드 파일명(한글, 2026-12 사용자 요청). 담당자마다 입력 파일명이 달라 원래 이름을 이어받는다.
+ * no_mapping_0609.xlsx / 미매핑_0609.xlsx → 그룹상품등록_0609.xlsx, 그 밖 → 그룹상품등록_원래이름.xlsx
+ */
 function outputFileName(inputName: string): string {
   const base = inputName.replace(/\.[^.]+$/, "")
-  if (/no[_-]?mapping/i.test(base)) {
-    return `${base.replace(/no[_-]?mapping/i, "group_upload")}.xlsx`
-  }
-  return `group_upload_${base}.xlsx`
+  const re = /no[_-]?mapping|미매핑/i
+  if (re.test(base)) return `${base.replace(re, "그룹상품등록")}.xlsx`
+  return `그룹상품등록_${base}.xlsx`
 }
 
 export function GroupUploadClient({
@@ -165,7 +167,7 @@ export function GroupUploadClient({
 
   function handleDownload() {
     if (!result || result.rows.length === 0) return
-    downloadGroupUpload(result.rows, outputFileName(fileName || "group_upload"))
+    downloadGroupUpload(result.rows, outputFileName(fileName || "주문"))
   }
 
   return (
