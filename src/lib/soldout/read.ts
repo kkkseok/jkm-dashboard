@@ -80,7 +80,8 @@ const READERS: [domain: string, read: Reader][] = [
   ['hmall.com', field('sellGbcd', /"sellGbcd":"(\w+)"/, '00')],
   ['shoppingntmall.com', firstOf(field('soldOut', /soldOut\s*=\s*'(\w)'/, 'N'), popupPage)],
   ['w-shopping.co.kr', firstOf(readAvailability, popupPage)],
-  ['shinsegaetvshopping.com', readAvailability],
+  // 신세계TV 는 2차로 미룸: 데이터센터 IP(Actions·Vercel 서울 모두 417)를 막아 배치가 못 받는다(2026-12-03 실측).
+  // 받을 방법이 생기면 ['shinsegaetvshopping.com', readAvailability] 한 줄이면 된다(OutOfStock = 판매 준비중).
   ['skstoa.com', field('soldoutYn', /soldoutYn":\s*"(\w+)"/, '0')],
   ['lotteon.com', readAvailability],
   ['dongwonmall.com', field('soldOut', /soldOut\s*=\s*'(\w)'/, 'N')],

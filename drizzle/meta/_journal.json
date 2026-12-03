@@ -120,6 +120,13 @@
       "when": 1796109268800,
       "tag": "0016_group_upload_stage",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1796309762151,
+      "tag": "0017_soldout",
+      "breakpoints": true
     }
   ]
 }

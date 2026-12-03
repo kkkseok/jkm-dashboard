@@ -1,0 +1,53 @@
+# 품절 확인 배치 — 채널 상품 페이지를 받아 판매 상태를 판독한다(AI 판정 없음, 몇 분).
+# 스크립트: scripts/soldout/run.ts / 판독 규칙: src/lib/soldout/read.ts
+#
+# 필요한 Secrets (이미지 대조와 같은 값을 쓴다):
+#   DATABASE_URL_UNPOOLED   Supabase Session Pooler(5432) 연결 문자열
+#   MATCH_PROXY_KEY         서울 중계 API 키 (Vercel 환경변수 MATCH_PROXY_KEY 와 같은 값)
+#
+# 해외 IP 를 막는 채널(쇼핑엔티·SK스토아·롯데온·한미양행)은 Vercel 서울 리전 중계
+# (src/app/api/match/gs-page)를 거쳐 받는다. 허용 주소는 src/lib/match/proxy.ts.
+#
+# 공개 저장소라 실행 로그가 공개된다 — 스크립트는 도메인과 건수만 출력한다.
+# 트리거는 schedule / workflow_dispatch 만 쓴다(포크 PR 에 비밀값이 넘어가지 않게).
+
+name: soldout-check
+
+on:
+  schedule:
+    # 매일 06:00 KST (= 21:00 UTC). GitHub 예약 실행은 몇 시간씩 늦게 시작한 기록이 있다(이미지 대조).
+    - cron: '0 21 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: soldout-check
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: 의존성 설치
+        run: pnpm install --frozen-lockfile
+
+      - name: 배치 실행
+        env:
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
+          MATCH_GS_PROXY_URL: https://jkm-dashboard.vercel.app/api/match/gs-page
+          MATCH_PROXY_KEY: ${{ secrets.MATCH_PROXY_KEY }}
+        run: pnpm tsx scripts/soldout/run.ts

@@ -16,19 +16,20 @@ describe('지원 채널', () => {
   it('2·3차 채널과 잘못된 주소는 지원하지 않는다', () => {
     expect(isSupportedUrl('https://display.cjonstyle.com/p/item/2095344179')).toBe(false)
     expect(isSupportedUrl('https://www.coupang.com/vp/products/1')).toBe(false)
+    expect(isSupportedUrl('https://www.shinsegaetvshopping.com/display/detail/1008323448')).toBe(false)
     expect(isSupportedUrl('https://notgsshop.com/x')).toBe(false)
     expect(isSupportedUrl('853987767')).toBe(false)
     expect(readSaleStatus('https://www.coupang.com/vp/products/1', '"availability":"InStock"')).toBeNull()
   })
 })
 
-describe('schema.org availability (GS·롯데아이몰·W쇼핑·신세계·롯데온·캐시딜)', () => {
-  const url = 'https://www.shinsegaetvshopping.com/display/detail/1008323448'
+describe('schema.org availability (GS·롯데아이몰·W쇼핑·롯데온·캐시딜)', () => {
+  const url = 'https://cashwalk.com/shop/product/262828101'
   it('InStock 이면 판매중', () => {
     expect(status(url, '"availability": "https://schema.org/InStock",')).toBe('on_sale')
     expect(status('https://www.lotteon.com/p/product/LO1', '"availability":"https://schema.org/InStock"')).toBe('on_sale')
   })
-  it('OutOfStock(판매 준비중 포함)과 모르는 값은 품절', () => {
+  it('OutOfStock 과 모르는 값은 품절', () => {
     expect(readSaleStatus(url, '"availability": "https://schema.org/OutOfStock",')).toEqual({
       status: 'soldout',
       evidence: 'availability=OutOfStock',
