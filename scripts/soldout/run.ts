@@ -51,13 +51,14 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function fetchPage(pageUrl: string): Promise<{ html: string; httpStatus: number }> {
   // 대부분은 상품 페이지 그대로, 일부 채널(CJ온스타일·KT알파)은 상태를 주는 별도 요청.
   const { url, json } = statusRequest(pageUrl)
-  const relay = RELAY && json === undefined && PROXY_PAGE_ALLOWED.test(url) // 중계는 GET 만 대신 받는다
+  // 중계에는 상품 페이지 주소를 넘긴다 — 중계가 같은 statusRequest 로 실제 요청을 만들어 보낸다.
+  const relay = RELAY && PROXY_PAGE_ALLOWED.test(pageUrl)
   let lastErr: unknown
   for (let attempt = 0; attempt <= RETRIES; attempt++) {
     if (attempt > 0) await sleep(INTERVAL_MS * attempt)
     try {
       const res = relay
-        ? await fetch(`${RELAY}?url=${encodeURIComponent(url)}`, {
+        ? await fetch(`${RELAY}?url=${encodeURIComponent(pageUrl)}`, {
             headers: { 'x-match-proxy-key': RELAY_KEY },
             signal: AbortSignal.timeout(TIMEOUT_MS),
           })

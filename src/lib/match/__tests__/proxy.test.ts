@@ -15,6 +15,7 @@ describe('PROXY_PAGE_ALLOWED', () => {
     'https://www.lotteon.com/p/product/LO2788065637',
     'https://www.lotteon.com/p/product/LO2788065637?sitmNo=1',
     'https://www.wapleshop.com/product/preview/733253.hm',
+    'https://www.kshop.co.kr/display/product/12991687',
   ])('허용: %s', (url) => expect(PROXY_PAGE_ALLOWED.test(url)).toBe(true))
 
   it.each([
@@ -23,6 +24,8 @@ describe('PROXY_PAGE_ALLOWED', () => {
     'https://www.lotteon.com.evil.com/p/product/LO1',
     'https://www.lotteon.com/p/product/LO1@evil.com',
     'https://www.shoppingntmall.com/mypage',
+    'https://www.kshop.co.kr/display/api/product/productList', // 요청 주소를 직접 넘기는 것은 받지 않는다
+    'https://www.kshop.co.kr/display/product/12991687/x',
     'https://www.coupang.com/vp/products/1',
   ])('거절: %s', (url) => expect(PROXY_PAGE_ALLOWED.test(url)).toBe(false))
 })

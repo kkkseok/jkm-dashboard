@@ -15,6 +15,7 @@
  */
 
 import { PROXY_IMAGE_ALLOWED, PROXY_PAGE_ALLOWED as ALLOWED } from '@/lib/match/proxy'
+import { statusRequest } from '@/lib/soldout/read'
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
@@ -34,11 +35,16 @@ export async function GET(request: Request) {
   }
 
   const referer = new URL(request.url).searchParams.get('referer')
-  const res = await fetch(target, {
+  // 품절 확인에서 상태를 별도 요청으로 주는 채널(KT알파)은 그 요청을 대신 보낸다. 그 밖의 주소는 그대로 GET.
+  const { url, json } = statusRequest(target)
+  const res = await fetch(url, {
+    method: json === undefined ? 'GET' : 'POST',
     headers: {
       'User-Agent': UA,
+      ...(json === undefined ? {} : { 'Content-Type': 'application/json' }),
       ...(referer && ALLOWED.test(referer) ? { Referer: referer } : {}),
     },
+    body: json === undefined ? undefined : JSON.stringify(json),
     cache: 'no-store',
   })
   return new Response(await res.text(), {
