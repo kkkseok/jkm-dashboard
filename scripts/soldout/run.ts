@@ -35,6 +35,8 @@ const INTERVAL_MS = 2000
  * 6초 간격은 33건 모두 정상(2026-12-04 국내 실측).
  */
 const INTERVAL_BY_HOST: Record<string, number> = { 'www.lotteimall.com': 6000 }
+/** 판독하지 못한 건을 다시 받기 전 대기. */
+const RECHECK_MS = 5000
 
 const RELAY = process.env.MATCH_GS_PROXY_URL
 const RELAY_KEY = process.env.MATCH_PROXY_KEY ?? ''
@@ -85,10 +87,17 @@ async function fetchPage(pageUrl: string): Promise<{ html: string; httpStatus: n
 /** URL 하나 확인. 페이지를 못 받았거나 판독 신호가 없으면 'failed'(확인 실패). */
 async function check(url: string): Promise<{ status: TargetStatus; evidence: string }> {
   try {
-    const { html, httpStatus } = await fetchPage(url)
-    const reading = readSaleStatus(url, html)
-    if (reading) return reading
-    return { status: 'failed', evidence: httpStatus === 200 ? '판독 신호 없음' : `HTTP ${httpStatus}` }
+    let evidence = ''
+    // 응답은 왔는데 판독하지 못하면(일시적인 차단·오류 응답) 잠시 뒤 한 번만 다시 받는다 —
+    // KT알파가 90건 중 1건 HTTP 400 을 줬다(2026-12-04). 연결 오류·5xx 는 fetchPage 가 이미 다시 시도한다.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) await sleep(RECHECK_MS)
+      const { html, httpStatus } = await fetchPage(url)
+      const reading = readSaleStatus(url, html)
+      if (reading) return reading
+      evidence = httpStatus === 200 ? '판독 신호 없음' : `HTTP ${httpStatus}`
+    }
+    return { status: 'failed', evidence }
   } catch (e) {
     const err = e instanceof Error ? e : new Error(String(e))
     return { status: 'failed', evidence: `${err.name}: ${err.message}`.slice(0, 200) }
