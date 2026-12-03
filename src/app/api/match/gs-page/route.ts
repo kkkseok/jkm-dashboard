@@ -8,7 +8,8 @@
  * edge + preferredRegion 'icn1' 은 실제로 sin1(싱가포르)에서 실행돼 쓰지 않는다(2026-10-28 x-vercel-id 로 확인).
  *
  * 보호: x-match-proxy-key 헤더 = MATCH_PROXY_KEY (Vercel 환경변수 / GitHub Secret 동일 값).
- *       허용 URL 은 GS 상품 페이지·상세 페이지(prdDesc.gs)와 카페24 호스팅의 이미지 파일뿐 — 임의 URL 중계(오픈 프록시) 방지.
+ *       허용 URL 은 GS 상품 페이지·상세 페이지(prdDesc.gs), 품절 확인 배치의 해외 IP 차단 채널 상품 페이지,
+ *       카페24 호스팅의 이미지 파일뿐 — 임의 URL 중계(오픈 프록시) 방지.
  *       목록은 src/lib/match/proxy.ts.
  *       (2026-11-23 GS 구조 변경으로 상세 iframe /mi15/prd/prdImgDesc.gs → /prd/prdDesc.gs)
  */
