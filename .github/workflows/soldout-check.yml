@@ -18,6 +18,15 @@ on:
     # 매일 06:00 KST (= 21:00 UTC). GitHub 예약 실행은 몇 시간씩 늦게 시작한 기록이 있다(이미지 대조).
     - cron: '0 21 * * *'
   workflow_dispatch:
+    inputs:
+      only:
+        description: '특정 도메인만 (쉼표 구분, 비우면 전체)'
+        required: false
+        default: ''
+      dry_run:
+        description: 'DB 에 기록하지 않고 결과만 출력'
+        type: boolean
+        default: false
 
 concurrency:
   group: soldout-check
@@ -50,4 +59,10 @@ jobs:
           DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_URL_UNPOOLED }}
           MATCH_GS_PROXY_URL: https://jkm-dashboard.vercel.app/api/match/gs-page
           MATCH_PROXY_KEY: ${{ secrets.MATCH_PROXY_KEY }}
-        run: pnpm tsx scripts/soldout/run.ts
+          ONLY: ${{ inputs.only }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          args=()
+          [ -n "$ONLY" ] && args+=(--only "$ONLY")
+          [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
+          pnpm tsx scripts/soldout/run.ts "${args[@]}"

@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { isSupportedUrl, readSaleStatus } from '../read'
+import { isSupportedUrl, readSaleStatus, statusRequest } from '../read'
 
 const status = (url: string, html: string) => readSaleStatus(url, html)?.status ?? null
 
@@ -14,7 +14,6 @@ describe('지원 채널', () => {
     expect(isSupportedUrl('https://www.hmall.com/md/pda/itemPtc?slitmCd=1')).toBe(true)
   })
   it('2·3차 채널과 잘못된 주소는 지원하지 않는다', () => {
-    expect(isSupportedUrl('https://display.cjonstyle.com/p/item/2095344179')).toBe(false)
     expect(isSupportedUrl('https://www.coupang.com/vp/products/1')).toBe(false)
     expect(isSupportedUrl('https://www.shinsegaetvshopping.com/display/detail/1008323448')).toBe(false)
     expect(isSupportedUrl('https://notgsshop.com/x')).toBe(false)
@@ -58,6 +57,41 @@ describe('채널별 안내 페이지', () => {
       status(url, popup('\\uD604\\uC7AC \\uD310\\uB9E4\\uD558\\uC9C0 \\uC54A\\uB294 \\uC0C1\\uD488\\uC785\\uB2C8\\uB2E4.')),
     ).toBe('soldout')
     expect(status(url, popup('\\uB85C\\uADF8\\uC778'))).toBeNull() // "로그인"
+  })
+})
+
+describe('상태를 별도 요청으로 받는 채널 (2026-12-04 실제 응답에서 옮김)', () => {
+  const cj = 'https://display.cjonstyle.com/p/item/2095344179'
+  const kt = 'https://www.kshop.co.kr/display/product/12991687'
+
+  it('대부분의 채널은 상품 페이지를 그대로 받는다', () => {
+    const url = 'https://with.gsshop.com/prd/prd.gs?prdid=1137828345'
+    expect(statusRequest(url)).toEqual({ url })
+  })
+
+  it('CJ온스타일: 상품 정보 요청으로 바꾸고, 판매 구분 A + 품절 아님만 판매중', () => {
+    expect(statusRequest(cj)).toEqual({
+      url: 'https://display.cjonstyle.com/c/rest/item/2095344179/itemInfo.json?channelCode=30002002',
+    })
+    expect(status(cj, '"slCls":"A","salePrice":21500,"isSoldOut":false,"etvItemStatus":"M"')).toBe('on_sale')
+    expect(status(cj, '"slCls":"A","isSoldOut":true')).toBe('soldout')
+    expect(status(cj, '"slCls":"D","isSoldOut":false')).toBe('soldout')
+    expect(
+      status(cj, '{"code":1,"result":{"exceptionMsg":"죄송합니다. 현재 매진된 상품입니다.[01]","exceptionCode":"02"}}'),
+    ).toBe('soldout')
+    expect(status(cj, '<html>화면 틀만 있는 상품 페이지</html>')).toBeNull()
+  })
+
+  it('KT알파: 상품 목록 요청(POST)으로 바꾸고, FOR_SALE 만 판매중', () => {
+    expect(statusRequest(kt)).toEqual({
+      url: 'https://www.kshop.co.kr/display/api/product/productList',
+      json: { prdIds: ['12991687'], clientMediaType: 'EC' },
+    })
+    expect(status(kt, '"sellable":true,"saleStatus":"FOR_SALE","saleStatusDescription":"바로구매"')).toBe('on_sale')
+    expect(status(kt, '"saleStatus":"FOR_SALE_BUT_OFF_AIR"')).toBe('soldout') // 방송 중에만 구매 가능
+    expect(status(kt, '"saleStatus":"SOLD_OUT"')).toBe('soldout')
+    expect(status(kt, '{"resultCode":"404","resultMessage":"상품정보가 존재하지 않습니다."}')).toBe('soldout')
+    expect(status(kt, '"saleStatus":null,"redirectInfo":null')).toBeNull() // 상품 페이지에 들어 있는 빈 값
   })
 })
 

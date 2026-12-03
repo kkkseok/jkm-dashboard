@@ -2,7 +2,7 @@
  * 품절 확인 배치 — 채널 상품 페이지를 받아 판매 상태를 판독하고 soldout_target 에 기록한다.
  * 기획: Drive `261203_품절관리-기획_v1.1.md` / 판독 규칙: src/lib/soldout/read.ts
  *
- *   pnpm tsx scripts/soldout/run.ts
+ *   pnpm tsx scripts/soldout/run.ts [--only 도메인,…] [--dry-run]
  *
  * 운영은 .github/workflows/soldout-check.yml (매일 06:00 KST). 로컬(국내)에서는 그대로 실행하면 된다.
  * 해외 IP 를 막는 채널은 MATCH_GS_PROXY_URL 이 있을 때 서울 중계(/api/match/gs-page)를 거친다 —
@@ -19,7 +19,7 @@ import { drizzle } from 'drizzle-orm/postgres-js'
 import { eq } from 'drizzle-orm'
 import { soldoutRun, soldoutTarget } from '../../src/db/schema'
 import { PROXY_PAGE_ALLOWED } from '../../src/lib/match/proxy'
-import { isSupportedUrl, readSaleStatus } from '../../src/lib/soldout/read'
+import { isSupportedUrl, readSaleStatus, statusRequest } from '../../src/lib/soldout/read'
 import type { TargetStatus } from '../../src/lib/soldout/types'
 
 config({ path: '.env.local' })
@@ -39,11 +39,19 @@ const INTERVAL_BY_HOST: Record<string, number> = { 'www.lotteimall.com': 6000 }
 const RELAY = process.env.MATCH_GS_PROXY_URL
 const RELAY_KEY = process.env.MATCH_PROXY_KEY ?? ''
 
+const args = process.argv.slice(2)
+/** --only 도메인,… : 그 도메인(끝부분 일치)만 확인한다. 일부만 확인한 실행은 soldout_run 에 남기지 않는다(화면의 마지막 확인 시각은 전체 확인 기준). */
+const ONLY = args.includes('--only') ? (args[args.indexOf('--only') + 1] ?? '').split(',').map((s) => s.trim()).filter(Boolean) : null
+/** --dry-run : DB 에 기록하지 않고 결과만 출력한다(새 채널이 Actions 에서 받아지는지 볼 때). */
+const DRY = args.includes('--dry-run')
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** 페이지 본문. 품절 안내가 4xx 로 오는 채널이 있어 상태 코드와 상관없이 본문을 돌려주고, 5xx·연결 오류만 다시 시도한다. */
-async function fetchPage(url: string): Promise<{ html: string; httpStatus: number }> {
-  const relay = RELAY && PROXY_PAGE_ALLOWED.test(url)
+async function fetchPage(pageUrl: string): Promise<{ html: string; httpStatus: number }> {
+  // 대부분은 상품 페이지 그대로, 일부 채널(CJ온스타일·KT알파)은 상태를 주는 별도 요청.
+  const { url, json } = statusRequest(pageUrl)
+  const relay = RELAY && json === undefined && PROXY_PAGE_ALLOWED.test(url) // 중계는 GET 만 대신 받는다
   let lastErr: unknown
   for (let attempt = 0; attempt <= RETRIES; attempt++) {
     if (attempt > 0) await sleep(INTERVAL_MS * attempt)
@@ -54,7 +62,14 @@ async function fetchPage(url: string): Promise<{ html: string; httpStatus: numbe
             signal: AbortSignal.timeout(TIMEOUT_MS),
           })
         : await fetch(url, {
-            headers: { 'User-Agent': UA, 'Accept-Language': 'ko-KR,ko;q=0.9', Accept: 'text/html,*/*' },
+            method: json === undefined ? 'GET' : 'POST',
+            headers: {
+              'User-Agent': UA,
+              'Accept-Language': 'ko-KR,ko;q=0.9',
+              Accept: 'text/html,application/json,*/*',
+              ...(json === undefined ? {} : { 'Content-Type': 'application/json' }),
+            },
+            body: json === undefined ? undefined : JSON.stringify(json),
             signal: AbortSignal.timeout(TIMEOUT_MS),
           })
       if (res.status < 500) return { html: await res.text(), httpStatus: res.status }
@@ -99,10 +114,14 @@ async function main() {
     .select({ id: soldoutTarget.id, url: soldoutTarget.url, status: soldoutTarget.status })
     .from(soldoutTarget)
     .orderBy(soldoutTarget.sortOrder)
-  const targets = all.filter((t) => isSupportedUrl(t.url))
+  const targets = all.filter(
+    (t) => isSupportedUrl(t.url) && (!ONLY || ONLY.some((d) => new URL(t.url).hostname.endsWith(d))),
+  )
   const byHost = Map.groupBy(targets, (t) => new URL(t.url).hostname)
-  const [run] = await db.insert(soldoutRun).values({ total: targets.length }).returning({ id: soldoutRun.id })
-  console.log(`[run ${run.id}] 대상 ${targets.length}건 · 도메인 ${byHost.size}곳${RELAY ? ' (중계 사용)' : ''}`)
+  const runId =
+    DRY || ONLY ? null : (await db.insert(soldoutRun).values({ total: targets.length }).returning({ id: soldoutRun.id }))[0].id
+  const tag = runId === null ? `[${DRY ? '기록 안 함' : '일부만'}]` : `[run ${runId}]`
+  console.log(`${tag} 대상 ${targets.length}건 · 도메인 ${byHost.size}곳${RELAY ? ' (중계 사용)' : ''}`)
 
   let soldout = 0
   let failed = 0
@@ -110,32 +129,40 @@ async function main() {
     await Promise.all(
       [...byHost].map(async ([host, list]) => {
         let s = 0
-        let f = 0
+        const failures = new Map<string, number>()
         for (const [i, t] of list.entries()) {
           if (i > 0) await sleep(INTERVAL_BY_HOST[host] ?? INTERVAL_MS)
           const { status, evidence } = await check(t.url)
           const now = new Date()
-          await db
-            .update(soldoutTarget)
-            // 상태가 바뀔 때만 시작 시각을 새로 찍는다 — 품절이 이어지면 처음 확인한 날이 남는다.
-            .set({ status, evidence, lastCheckedAt: now, ...(status !== t.status ? { statusSince: now } : {}) })
-            .where(eq(soldoutTarget.id, t.id))
+          if (!DRY) {
+            await db
+              .update(soldoutTarget)
+              // 상태가 바뀔 때만 시작 시각을 새로 찍는다 — 품절이 이어지면 처음 확인한 날이 남는다.
+              .set({ status, evidence, lastCheckedAt: now, ...(status !== t.status ? { statusSince: now } : {}) })
+              .where(eq(soldoutTarget.id, t.id))
+          }
           if (status === 'soldout') s++
-          if (status === 'failed') f++
+          if (status === 'failed') failures.set(evidence, (failures.get(evidence) ?? 0) + 1)
         }
+        const f = [...failures.values()].reduce((a, b) => a + b, 0)
         soldout += s
         failed += f
-        console.log(`${host}\t${list.length}건\t품절 ${s}\t확인 실패 ${f}`)
+        const why = [...failures].map(([e, n]) => `${e} ×${n}`).join(', ')
+        console.log(`${host}\t${list.length}건\t품절 ${s}\t확인 실패 ${f}${why ? `\t(${why})` : ''}`)
       }),
     )
-    await db.update(soldoutRun).set({ finishedAt: new Date(), soldout, failed }).where(eq(soldoutRun.id, run.id))
-    console.log(`[run ${run.id}] 끝 · 품절 ${soldout} · 확인 실패 ${failed}`)
+    if (runId !== null) {
+      await db.update(soldoutRun).set({ finishedAt: new Date(), soldout, failed }).where(eq(soldoutRun.id, runId))
+    }
+    console.log(`${tag} 끝 · 품절 ${soldout} · 확인 실패 ${failed}`)
   } catch (e) {
     // 실패를 숨기지 않는다 — soldout_run 에 남기고 프로세스도 실패로 끝낸다(Actions 빨간불).
-    await db
-      .update(soldoutRun)
-      .set({ finishedAt: new Date(), soldout, failed, error: (e instanceof Error ? e.message : String(e)).slice(0, 1000) })
-      .where(eq(soldoutRun.id, run.id))
+    if (runId !== null) {
+      await db
+        .update(soldoutRun)
+        .set({ finishedAt: new Date(), soldout, failed, error: (e instanceof Error ? e.message : String(e)).slice(0, 1000) })
+        .where(eq(soldoutRun.id, runId))
+    }
     throw e
   } finally {
     await lockConn`select pg_advisory_unlock(hashtext('soldout_run'))`.catch(() => {})
