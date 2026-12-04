@@ -127,6 +127,13 @@
       "when": 1796309762151,
       "tag": "0017_soldout",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796359856051,
+      "tag": "0018_drop_soldout",
+      "breakpoints": true
     }
   ]
 }

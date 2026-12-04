@@ -8,14 +8,12 @@
  * edge + preferredRegion 'icn1' 은 실제로 sin1(싱가포르)에서 실행돼 쓰지 않는다(2026-10-28 x-vercel-id 로 확인).
  *
  * 보호: x-match-proxy-key 헤더 = MATCH_PROXY_KEY (Vercel 환경변수 / GitHub Secret 동일 값).
- *       허용 URL 은 GS 상품 페이지·상세 페이지(prdDesc.gs), 품절 확인 배치의 해외 IP 차단 채널 상품 페이지,
- *       카페24 호스팅의 이미지 파일뿐 — 임의 URL 중계(오픈 프록시) 방지.
+ *       허용 URL 은 GS 상품 페이지·상세 페이지(prdDesc.gs)와 카페24 호스팅의 이미지 파일뿐 — 임의 URL 중계(오픈 프록시) 방지.
  *       목록은 src/lib/match/proxy.ts.
  *       (2026-11-23 GS 구조 변경으로 상세 iframe /mi15/prd/prdImgDesc.gs → /prd/prdDesc.gs)
  */
 
 import { PROXY_IMAGE_ALLOWED, PROXY_PAGE_ALLOWED as ALLOWED } from '@/lib/match/proxy'
-import { statusRequest } from '@/lib/soldout/read'
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
@@ -35,16 +33,11 @@ export async function GET(request: Request) {
   }
 
   const referer = new URL(request.url).searchParams.get('referer')
-  // 품절 확인에서 상태를 별도 요청으로 주는 채널(KT알파)은 그 요청을 대신 보낸다. 그 밖의 주소는 그대로 GET.
-  const { url, json } = statusRequest(target)
-  const res = await fetch(url, {
-    method: json === undefined ? 'GET' : 'POST',
+  const res = await fetch(target, {
     headers: {
       'User-Agent': UA,
-      ...(json === undefined ? {} : { 'Content-Type': 'application/json' }),
       ...(referer && ALLOWED.test(referer) ? { Referer: referer } : {}),
     },
-    body: json === undefined ? undefined : JSON.stringify(json),
     cache: 'no-store',
   })
   return new Response(await res.text(), {

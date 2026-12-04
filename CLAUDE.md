@@ -29,7 +29,7 @@ pnpm db:studio           # drizzle-kit studio
 
 - `pnpm tsx scripts/import-cal-amount.ts --company jkm|twowings` — `docs/common/cal_amount.xlsx` → `cal_amount` 일괄 import. `--company` **필수**(생략 시 에러). **append** 라 재실행 시 중복 — 완전 재import 는 먼저 `DELETE FROM cal_amount WHERE company = '<회사>';`(TRUNCATE 는 다른 회사 것까지 지우므로 금지). `DATABASE_URL_UNPOOLED` 사용.
 - `pnpm tsx scripts/match/run.ts [--only 자재코드,…] [--full] [--no-judge] [--judge-limit N]` — 이미지 대조 배치(수집·GS 공통 이미지 제외·해시 게이트·`claude -p` 구독 판정). 로컬은 Claude Code 로그인으로 판정, 운영은 `.github/workflows/image-match.yml`(매일 03:00 KST). GS샵은 해외 IP 를 막아 Actions 에선 `/api/match/gs-page`(Vercel 서울, `vercel.json` regions icn1)로 중계한다. 설계 `_workspace/01_design_image_match.md`. 동시 실행은 advisory lock 으로 거절하고, 쌍을 기록하기 직전 `FOR UPDATE` 로 다시 읽어 그사이 담당자가 판정을 바꿨거나 쌍이 지워졌으면 덮어쓰지 않는다. 판정 결과는 **쌍마다 끝나는 즉시 기록**하고 `match_run.to_judge`/`judged` 로 진행 상황을 남긴다(화면 진행 표시의 원천, 중간에 끊겨도 끝난 판정은 남음). 대시보드의 **[지금 판정 실행]** 버튼(`src/lib/match/run-actions.ts`)은 `GITHUB_DISPATCH_TOKEN`(Vercel 환경변수)으로 이 워크플로를 `judge_limit=1000` 으로 수동 실행한다 — 화면에 로그인이 없어 입력은 받지 않고 조건을 서버에서 고정하며, 실행 중이면 거절한다. 예약 실행도 1회 상한 기본값이 1000(사실상 전체)이다 — 2026-11-26 실측으로 484쌍 전체 재판정이 Max 5시간 세션의 35%p 안팎이라 나눠 돌릴 필요가 없다.
-- `pnpm tsx scripts/soldout/run.ts [--only 도메인,…] [--dry-run]` — 품절 확인 배치(AI 판정 없음, 4분 안팎). `--dry-run` 은 DB 에 기록하지 않고 결과만 출력(새 채널이 Actions 에서 받아지는지 볼 때 — 워크플로 수동 실행 입력에도 있다), `--only` 로 일부만 확인한 실행은 `soldout_run` 에 남기지 않는다. PowerShell 에서는 `--only 'a.com,b.com'` 처럼 따옴표로 묶는다. CJ온스타일·KT알파는 상품 페이지에 상태가 없어 `read.ts` `statusRequest` 가 정한 별도 요청(CJ=상품 정보 GET, KT=상품 목록 POST)을 보낸다 — 중계도 같은 함수로 요청을 만든다. `soldout_target` 의 주소 중 판독 함수가 있는 채널(`src/lib/soldout/read.ts` `READERS`)만 받아 판매 상태를 기록한다. 운영은 `.github/workflows/soldout-check.yml`(매일 06:00 KST), 해외 IP 를 막는 채널은 `MATCH_GS_PROXY_URL` 이 있을 때 서울 중계(허용 주소 `src/lib/match/proxy.ts`)를 거친다. 도메인끼리는 동시에, 같은 도메인은 간격을 두고 요청한다 — 롯데아이몰은 2초 간격 15건 뒤 403 이라 6초(`INTERVAL_BY_HOST`). 판정 원칙: **판매중 신호가 확인될 때만 판매중**, 그 외 값은 품절, 신호를 못 찾으면 확인 실패. 목록은 화면에서 엑셀로 올리며 **키는 URL**(다시 올려도 같은 주소는 결과 유지, 빠진 주소는 삭제). JKM 전용(회사 컬럼 없음).
+- 품절 관리는 2026-12-04 lowest-price-monitor 로 이관했다(가격 수집과 함께 판매 상태 판정). 이 저장소에는 품절 코드·테이블이 없다.
 - **Windows 테스트 주의:** vitest 기본 워커 풀이 `VirtualAlloc failed` 로 죽는 경우가 있다. 그럴 땐 `pnpm exec vitest run --pool=forks <파일>` 로 실행.
 - 테스트는 순수 단위 테스트(node env, DB/UI 의존 없음) — `src/**/__tests__/**/*.test.ts`. `@` alias = `src/`.
 
@@ -67,7 +67,7 @@ Supabase Postgres + Drizzle ORM. `.env.local` 에 **연결 문자열 2개**가 �
 `src/lib/minus/sales-type.ts` `normalizeSalesType` — 매출구분 자유 텍스트(`A-CJ온스타일(jkman2)`, `[B2B]`, `B-공통엑셀양식(코오롱(W스토어))` 등)를 채널 라벨로 정규화하는 **사용자 정의 매핑 규칙**. 우선순위 = `EXPLICIT_OVERRIDES`(룰 우회) → 룰(대괄호 / `[A-Z]-` prefix / 공통엑셀양식 래퍼 / 일반 괄호) → `POST_NORMALIZE_ALIAS`(표기 통일). 룰로 못 잡는 새 패턴은 원본 그대로 반환하고, 화면에서 발견 시 오버라이드를 추가하는 방식. 매핑 표는 사용자가 확정한 값이라 임의 변경 금지이며 `__tests__/sales-type.test.ts` fixture 로 전건 검증한다.
 
 ### DB / 서버 액션
-- `src/db/schema/` — `cal_amount`(append-only, productCode UNIQUE 없음 → productCode 별 최신 1건(가장 큰 id)이 winner. 엑셀 업로드는 행을 역순으로 넣어 **엑셀 맨 위 행이 이긴다**), `product_master` + `product_channels`, `group_mapping`(group 모듈 전용: `group_market_map`/`group_bundle_item`(brand 컬럼) + `group_erp_code`(전 브랜드 공통) + 업로드 임시 보관 `group_upload_stage` — 기존 기능과 **완전 분리**), `match_*`(이미지 대조), `soldout_target`/`soldout_run`(품절 관리).
+- `src/db/schema/` — `cal_amount`(append-only, productCode UNIQUE 없음 → productCode 별 최신 1건(가장 큰 id)이 winner. 엑셀 업로드는 행을 역순으로 넣어 **엑셀 맨 위 행이 이긴다**), `product_master` + `product_channels`, `group_mapping`(group 모듈 전용: `group_market_map`/`group_bundle_item`(brand 컬럼) + `group_erp_code`(전 브랜드 공통) + 업로드 임시 보관 `group_upload_stage` — 기존 기능과 **완전 분리**), `match_*`(이미지 대조).
 - **회사 분기(JKM / 투윙스)** — `src/lib/company`. 후정산금·마이너스·그룹은 회사별, 상품 마스터·이미지 대조는 공용. 선택은 헤더 토글 → 쿠키(서버는 `company/server.ts` 로 읽음)이고, 토글은 회사별 페이지(`COMPANY_SCOPED_PATHS`)에서만 보인다. Server Action 은 클라이언트가 보낸 회사 키를 `companySchema` 로 반드시 검증한다.
 - `src/db/client.ts` — HMR 시 connection 누적 방지 싱글톤.
 - Server Action 은 `src/lib/{cal-amount,products,group,group/gen}/actions.ts`.
@@ -89,7 +89,7 @@ Supabase Postgres + Drizzle ORM. `.env.local` 에 **연결 문자열 2개**가 �
 - 그룹상품명(B) 생성 규칙은 `gen/name.ts` `buildGroupName`(단품/묶음 포맷, 묶음 2번째+ 내품의 브랜드 접두 제거). 채널 라벨은 minus 의 `normalizeSalesType` 를 **재사용**한다.
 
 ### 페이지 / 레이아웃
-`src/app/(dashboard)/` route group + 공용 `layout.tsx`(사이드바·헤더). 구현된 페이지: `/minus`(분석), `/group-upload`(그룹 생성)·`/group-sources`(그룹 매핑 소스), `/products`(상품 마스터), `/cal-amount`(후정산금 관리), `/image-match`(이미지 대조 — 대상 엑셀 업로드도 이 화면의 대화창에서, 별도 관리 메뉴 없음), `/soldout`(품절 관리 — 품절·확인 실패만 보여 주는 표 + 목록 업로드 대화창). 테이블은 TanStack Table, 컬럼 표시/숨김·헤더 엑셀식 필터(매출구분/브랜드명/구분)·CSV 내보내기 포함. 메뉴는 `src/components/sidebar.tsx` `NAV_SECTIONS`.
+`src/app/(dashboard)/` route group + 공용 `layout.tsx`(사이드바·헤더). 구현된 페이지: `/minus`(분석), `/group-upload`(그룹 생성)·`/group-sources`(그룹 매핑 소스), `/products`(상품 마스터), `/cal-amount`(후정산금 관리), `/image-match`(이미지 대조 — 대상 엑셀 업로드도 이 화면의 대화창에서, 별도 관리 메뉴 없음). 테이블은 TanStack Table, 컬럼 표시/숨김·헤더 엑셀식 필터(매출구분/브랜드명/구분)·CSV 내보내기 포함. 메뉴는 `src/components/sidebar.tsx` `NAV_SECTIONS`.
 
 ## shadcn/ui 는 base-ui 기반
 
